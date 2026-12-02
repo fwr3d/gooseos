@@ -35,3 +35,39 @@
 .np-pre{white-space:pre-wrap;font:13px/1.5 var(--f-mono,ui-monospace,monospace);margin:0}
 .np-all{display:block;margin:10px auto 4px;border:0;background:transparent;color:var(--accent);font:inherit;font-size:13px;padding:6px 10px;border-radius:8px;cursor:pointer}
 .np-all:hover{background:var(--accent-soft)}
+
+/* inside kit-styled apps (Whiteboard, PDF): a card beside the work */
+.ak .np{width:380px;border-radius:22px;background:var(--k-card);border:1px solid var(--k-line);box-shadow:var(--k-shadow)}
+.ak .np-h{padding:18px 18px 10px;border-bottom:0;align-items:flex-start;gap:10px}
+.ak .np-h .icon-btn{width:32px;height:32px;border-radius:50%;border:1px solid var(--k-line2);background:var(--k-card);color:var(--k-ink);display:grid;place-items:center;flex:none}
+.ak .np-h .icon-btn .ic{width:15px;height:15px}
+.ak .np-h .icon-btn:first-child{margin-left:0}
+.ak .np-h .np-t{gap:3px}
+.ak .np-h .np-t b{font:500 18px var(--k-sans);letter-spacing:-.02em}
+.ak .np-h .np-t span{font:400 13px var(--k-sans);color:var(--k-muted);white-space:normal}
+.ak .np-b{padding:0 18px 18px}
+.ak .np-g{padding:0 0 12px;display:flex;flex-direction:column;gap:2px}
+.ak .np-g+.np-g,.ak .np-q{border-top:1px solid var(--k-line);padding-top:12px}
+.ak .np-g h5{margin:0;padding:4px 2px 6px;display:flex;align-items:center;gap:10px;font:500 14.5px var(--k-sans)}
+.np-gic,.np-gic .hi{width:30px;height:30px;flex:none}
+.np-gt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ak .np-g h5 small{font:400 12.5px var(--k-sans);color:var(--k-faint)}
+.ak .np-row{gap:11px;padding:9px 10px;border-radius:14px}
+.ak .np-row:hover{background:var(--k-surf)}
+.ak .np-row.on{background:var(--k-purple-bg,#efe9fa)}
+.np-ric{width:32px;height:32px;border-radius:50%;background:var(--k-surf,var(--surface-2));display:grid;place-items:center;flex:none;color:var(--k-ink,var(--ink))}
+.np-ric .ic{width:16px;height:16px}
+.np-row.on .np-ric{background:var(--k-card,var(--panel))}
+.np-row>.ic{display:none}
+.ak .np-row .np-t b{font:500 14px var(--k-sans)}
+.ak .np-row .np-t span{font:400 12px var(--k-sans);color:var(--k-faint)}
+.ak .np .np-doc{padding:4px 2px 24px}
+.np-q{display:flex;flex-direction:column;gap:8px;padding-top:12px}
+.np-ql{font:500 12px var(--k-sans,inherit);letter-spacing:.1em;text-transform:uppercase;color:var(--k-muted,var(--muted))}
+.np-qn{display:flex;gap:10px;padding:10px 12px;border-radius:14px;background:var(--k-surf,var(--surface-2));font:400 13px/1.45 var(--k-sans,inherit);color:var(--k-ink,var(--ink))}
+.np-qn small{display:block;color:var(--k-faint,var(--muted));font-size:12px}
+.np-qic,.np-qic .hi{width:28px;height:28px;flex:none}
+.ak .np-all{color:var(--k-blue)}
+@media (max-width:899px){
+  .ak .np{width:auto;border-radius:22px 22px 0 0;box-shadow:0 -6px 24px rgba(0,0,0,.12)}
+}
