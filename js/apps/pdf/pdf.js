@@ -12,9 +12,10 @@
 // "Save as PDF" draws each page and your marks into an image and builds a new PDF (makepdf.js).
 import * as store from "../../store.js";
 import * as files from "../../files.js";
-import { svg } from "../../icons.js";
+import { svg, appIcon } from "../../icons.js";
+import { kit, label as kLabel, popMenu } from "../kit.js";
 import { makePdf } from "./makepdf.js";
-import { notesPanel, notesButton } from "../../notes-panel.js";
+import { notesPanel } from "../../notes-panel.js";
 
 const APP = "pdf";
 const COLORS = ["#111827", "#2f5bea", "#e5484d", "#22a45d"];
@@ -50,26 +51,33 @@ function savable() {
 function saveNow() {
   if (!fileId || !marks) return;
   const extra = {}; for (const k of ["doc", "ref", "deadline"]) if (marks[k]) extra[k] = marks[k];
-  return store.put(APP, fileId, { pages: savable(), updated: Date.now(), ...extra });
+  return store.put(APP, fileId, { pages: savable(), updated: Date.now(), ...extra }).then(() => savedState("saved"));
 }
-function persist() { clearTimeout(saveT); saveT = setTimeout(saveNow, 700); }
+function persist() { clearTimeout(saveT); saveT = setTimeout(saveNow, 700); savedState("saving"); railDots(); }
+function savedState(s) {
+  const el = $("#pf-saved"); if (!el) return;
+  el.hidden = !doc;
+  el.innerHTML = s === "saving" ? `${svg("cloud")}Saving…` : `${svg("check")}Marks saved`;
+}
 
 /* ---------- list of PDFs ---------- */
 async function renderList() {
   cleanup();
-  $("#pf-title").textContent = "PDF editor";
+  $("#pf-title").textContent = "PDF editor"; $("#pf-sub").textContent = "";
+  root.classList.remove("pf-doc");
   $("#pf-tools").hidden = true; $("#pf-back").hidden = true; root.querySelector("[data-home]").hidden = false;
+  $("#pf-rail").innerHTML = ""; $("#pf-turn").innerHTML = "";
   notes.paint();
   const all = (await files.list()).filter(files.isPdf);
   const marked = new Set((await store.list(APP)).filter(r => r.data && r.data.pages && Object.values(r.data.pages).some(p => p.strokes.length || p.texts.length)).map(r => r.id));
   const where = f => f.scope === "transfer" ? "Transfer" : f.scope === "milestone" ? "Milestones" : "Added here";
-  $("#pf-main").innerHTML = `<div class="ap-body">
+  $("#pf-main").innerHTML = `<div class="ap-body pf-listbody">
     <label class="ap-card pf-drop" tabindex="0"><input type="file" id="pf-pick" accept="application/pdf,.pdf" hidden>
       <span class="pf-drop-ic">${svg("filePen")}</span><b>Open a PDF</b><span>Drop one here or tap to choose. Write on it, then save a filled-in copy.</span></label>
-    <section class="ap-sec"><h3>Your PDFs<span class="n">${all.length}</span></h3>
-      ${all.length ? `<div class="ap-card">${all.map(f => `<button class="ap-row pf-item" data-open-pdf="${esc(f.id)}">
-          <span class="pf-ic">${svg("fileText")}</span><span class="grow"><span class="t">${esc(f.name)}</span><span class="s">${esc([where(f), files.sizeText(f.size), marked.has(f.id) ? "has your marks" : ""].filter(Boolean).join(" · "))}</span></span>${svg("chevronRight")}</button>`).join("")}</div>`
-        : `<div class="ap-card"><div class="ap-empty"><b>No PDFs yet</b>Open one above, send one with Transfer, or attach one to a milestone.</div></div>`}
+    <section class="ak-card pf-listcard">${kLabel("Your PDFs", String(all.length))}
+      ${all.length ? all.map(f => `<button class="pf-item" data-open-pdf="${esc(f.id)}">
+          <span class="pf-ic">${svg("fileText")}<b>PDF</b></span><span class="grow"><span class="t">${esc(f.name)}</span><span class="s">${esc([where(f), files.sizeText(f.size), marked.has(f.id) ? "has your marks" : ""].filter(Boolean).join(" · "))}</span></span>${marked.has(f.id) ? `<span class="ak-chip blue sm">marked</span>` : ""}${svg("chevronRight")}</button>`).join("")
+        : `<div class="ap-empty"><b>No PDFs yet</b>Open one above, send one with Transfer, or attach one to a milestone.</div>`}
     </section></div>`;
   $("#pf-pick").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) addAndOpen(f); };
 }
@@ -88,6 +96,7 @@ async function openDoc(id) {
   $("#pf-back").hidden = false; root.querySelector("[data-home]").hidden = true;
   if (!meta) { $("#pf-main").innerHTML = `<div class="ap-body"><div class="ap-card"><div class="ap-empty"><b>That PDF isn't here anymore</b>It may have been deleted on another device.</div></div></div>`; return; }
   $("#pf-title").textContent = meta.name;
+  $("#pf-sub").textContent = "";
   $("#pf-main").innerHTML = `<div class="ap-body"><div class="ap-card"><div class="ap-empty"><b>Opening…</b>${esc(meta.name)}</div></div></div>`;
   let bytes;
   try { bytes = new Uint8Array(await (await files.blob(id)).arrayBuffer()); }
@@ -101,7 +110,13 @@ async function openDoc(id) {
   notes.paint();
   undo = []; updateUndo();
   $("#pf-tools").hidden = false;
+  root.classList.add("pf-doc");
+  const from = meta.scope === "transfer" ? "From Transfer" : meta.scope === "milestone" ? "From Milestones" : "Added here";
+  $("#pf-sub").textContent = `${from} · ${doc.numPages} page${doc.numPages === 1 ? "" : "s"} · the original stays as it was`;
+  savedState("saved");
   $("#pf-main").innerHTML = `<div class="pf-pages" id="pf-pages"></div>`;
+  $("#pf-rail").innerHTML = Array.from({ length: doc.numPages }, (_, i) => `<button class="pf-th" data-page="${i + 1}" aria-label="Page ${i + 1}" aria-current="${i === 0}"><span class="pf-th-c"><canvas></canvas></span><span class="pf-th-n">${i + 1}<i></i></span></button>`).join("");
+  turnIn($("#pf-turn"));
   const box = $("#pf-pages");
   pages = [];
   for (let n = 1; n <= doc.numPages; n++) {
@@ -116,10 +131,32 @@ async function openDoc(id) {
   setTool(isTouch ? "hand" : "pen");
   observer = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) renderPage(pages[+e.target.dataset.n - 1]); }), { root: $("#pf-main"), rootMargin: "600px 0px" });
   pages.forEach(p => observer.observe(p.wrap));
+  railDots(); thumbs(token);
+}
+
+/* ---------- the page rail ---------- */
+async function thumbs(token) {
+  for (const p of pages.slice(0, 80)) {
+    if (token !== loadToken) return;
+    const c = root.querySelector(`.pf-th[data-page="${p.n}"] canvas`); if (!c) continue;
+    const k = 136 / p.vp.width, vp = p.pg.getViewport({ scale: k });
+    c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+    try { await p.pg.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise; } catch (e) { /* leave it blank */ }
+  }
+}
+function railDots() {
+  if (!marks) return;
+  root.querySelectorAll(".pf-th").forEach(b => { const d = marks.pages[b.dataset.page]; b.classList.toggle("marked", !!(d && (d.strokes.length || d.texts.some(t => t.v.trim())))); });
+}
+function currentPage() {
+  const main = $("#pf-main"), mid = main.getBoundingClientRect().top + main.clientHeight / 3;
+  let best = 1; for (const p of pages) if (p.wrap.getBoundingClientRect().top <= mid) best = p.n;
+  root.querySelectorAll(".pf-th").forEach(b => b.setAttribute("aria-current", String(+b.dataset.page === best)));
+  const on = root.querySelector('.pf-th[aria-current="true"]'); if (on) on.scrollIntoView({ block: "nearest" });
 }
 
 function fitWidth() {
-  const w = $("#pf-main").clientWidth - 24, widest = Math.max(...pages.map(p => p.vp.width));
+  const w = $("#pf-main").clientWidth - 44, widest = Math.max(...pages.map(p => p.vp.width));
   setZoom(Math.max(0.4, Math.min(2.5, w / widest)));
 }
 function setZoom(z) {
@@ -317,7 +354,8 @@ function exportSheet(blob, name) {
     <div class="acts"><span></span><button class="pill-btn secondary" data-x="close">Done</button></div></div>`;
   root.appendChild(back);
   const close = () => back.remove();
-  turnIn(back.querySelector("#pf-turnin"));
+  const side = $("#pf-turn");
+  if (!side || !side.offsetParent) turnIn(back.querySelector("#pf-turnin"));
   back.addEventListener("click", async e => {
     if (e.target === back) return close();
     const x = e.target.closest("[data-x]")?.dataset.x; if (!x) return;
@@ -336,8 +374,11 @@ function exportSheet(blob, name) {
 /* ---------- turn it in: which deadline this PDF is for, open its page, then mark it done ---------- */
 const siteOf = url => { try { const h = new URL(url).hostname; return /gradescope/i.test(h) ? "Gradescope" : /brightspace|desire2learn|d2l/i.test(h) ? "Brightspace" : h.replace(/^www\./, ""); } catch (e) { return ""; } };
 const dueText = t => t ? new Date(t).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) : "no date";
+const dueLong = t => t ? `${dueText(t)}, ${new Date(t).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` : "no date";
 async function turnIn(box) {
+  if (!box) return;
   const all = (await store.list("deadlines").catch(() => [])).filter(r => r.data && r.data.title !== undefined).map(r => ({ id: r.id, ...r.data }));
+  if (!marks) return;
   // a PDF from a milestone that's linked to a deadline: that one
   if (!marks.deadline && meta.scope === "milestone" && meta.owner) {
     const m = await store.get("milestones", String(meta.owner).split(":")[1]).catch(() => null);
@@ -345,24 +386,30 @@ async function turnIn(box) {
     if (id && all.some(d => d.id === id)) { marks.deadline = id; saveNow(); }
   }
   const list = all.filter(d => !d.done || d.id === marks.deadline).sort((a, b) => (a.due || Infinity) - (b.due || Infinity));
-  if (!list.length) { box.innerHTML = ""; return; }
+  if (!list.length) { box.innerHTML = ""; box.hidden = true; return; }
+  box.hidden = false;
   const paint = (asking = false) => {
     const d = all.find(x => x.id === marks.deadline), site = d && d.url ? siteOf(d.url) : "";
-    box.innerHTML = `<label>Turn it in for<select class="field" id="pf-dl">
-        <option value="">Pick a deadline…</option>
+    const soon = d && !d.done && d.due && d.due - Date.now() < 864e5;
+    const steps = d ? [["Save as PDF", false], [d.url ? `Upload it on ${site}` : "Hand it in", false], ["Mark it done in Deadlines", !!d.done]] : [];
+    box.innerHTML = `${kLabel("Turn it in")}
+      <label class="pf-dlpick"><span class="ak-dot">${appIcon("deadlines", { urgent: !!soon })}</span>
+        <span class="grow"><b>${d ? esc(d.title) : "Which deadline is this for?"}</b><span>${d ? esc([d.course, `due ${dueLong(d.due)}`].filter(Boolean).join(" · ")) : "Pick one, then hand it in from here"}</span></span>${svg("chevronDown")}
+        <select id="pf-dl" aria-label="Turn it in for"><option value="">Pick a deadline…</option>
         ${list.map(x => `<option value="${esc(x.id)}" ${x.id === marks.deadline ? "selected" : ""}>${esc([x.title, x.course, dueText(x.due)].filter(Boolean).join(" · "))}${x.done ? " (done)" : ""}</option>`).join("")}
-      </select></label>
+        </select></label>
+      ${d ? `<ol class="pf-steps">${steps.map(([t, ok], i) => `<li class="${ok ? "ok" : ""}"><i>${ok ? svg("check") : i + 1}</i>${esc(t)}</li>`).join("")}</ol>` : ""}
       ${!d ? "" : asking ? `<div class="pf-ask"><b>Did you turn it in?</b><span>${esc(d.title)}</span>
-          <div class="acts"><button class="pill-btn secondary" data-x="notyet">Not yet</button><button class="pill-btn" data-x="done">${svg("circleCheck")} Mark done</button></div></div>`
-        : d.done ? `<p class="note">${svg("circleCheck")} Marked done.</p>`
-        : `<button class="pill-btn secondary" data-x="turnin">${svg(d.url ? "externalLink" : "circleCheck")} ${d.url ? `Open ${esc(site)} to upload it` : "Mark it turned in"}</button>
-           ${d.url ? `<p class="note">Download it first, then upload it there.</p>` : ""}`}`;
+          <div class="acts"><button class="ak-ghost sm" data-x="notyet">Not yet</button><button class="ak-ghost sm" data-x="done">${svg("circleCheck")}Mark done</button></div></div>`
+        : d.done ? `<p class="note">${svg("circleCheck")}Marked done.</p>`
+        : `<div class="pf-tacts">${d.url ? `<button class="ak-ghost sm" data-x="turnin">${svg("externalLink")}Open ${esc(site)}</button>` : ""}<button class="ak-ghost sm" data-x="${d.url ? "done" : "turnin"}">${svg("circleCheck")}${d.url ? "Mark done" : "Mark it turned in"}</button></div>
+           ${d.url ? `<p class="note">Save it as a PDF first, then upload it there.</p>` : ""}`}`;
     box.querySelector("#pf-dl").onchange = e => { marks.deadline = e.target.value || undefined; saveNow(); paint(); };
   };
   box.onclick = async e => {
     const x = e.target.closest("[data-x]")?.dataset.x, d = all.find(y => y.id === marks.deadline);
     if (!d) return;
-    if (x === "turnin") { if (d.url) { window.open(d.url, "_blank", "noopener"); paint(true); } else paint(true); }
+    if (x === "turnin") { if (d.url) window.open(d.url, "_blank", "noopener"); paint(true); }
     if (x === "notyet") paint();
     if (x === "done") {
       await (await import("../deadlines/deadlines.js")).complete(`deadlines:${d.id}`);
@@ -370,6 +417,17 @@ async function turnIn(box) {
     }
   };
   paint();
+}
+/** The same, in a sheet (phones, or from ⋯). */
+function turnSheet() {
+  if (!doc) return;
+  const back = document.createElement("div"); back.className = "ap-back";
+  back.innerHTML = `<div class="ap-sheet pf-sheet" role="dialog" aria-modal="true"><div class="pf-turnin" id="pf-turnsheet"></div>
+    <div class="acts"><span></span><button class="pill-btn secondary" data-x="close">Done</button></div></div>`;
+  root.appendChild(back);
+  const close = () => { back.remove(); turnIn($("#pf-turn")); };
+  back.addEventListener("click", e => { if (e.target === back || e.target.closest('[data-x="close"]')) close(); });
+  turnIn(back.querySelector("#pf-turnsheet")).then(() => { const b = back.querySelector("#pf-turnsheet"); if (b && !b.innerHTML) b.innerHTML = `${kLabel("Turn it in")}<p class="note">No deadlines to turn it in for. Add one in Deadlines.</p>`; });
 }
 
 /* ---------- app plumbing ---------- */
@@ -392,33 +450,61 @@ function loadCss() {
 
 async function mount(el, ctx) {
   ctx0 = ctx; root = el; loadCss();
-  el.classList.add("ap", "pf");
-  el.innerHTML = `<div class="ap-bar">
-      <button class="ap-home" data-home aria-label="Home">${svg("chevronLeft")}Home</button>
-      <button class="ap-home" id="pf-back" hidden>${svg("chevronLeft")}PDFs</button>
-      <span class="ap-title" id="pf-title">PDF editor</span><span class="ap-spacer"></span>
-    </div>
-    <div class="pf-tools" id="pf-tools" hidden>
-      <div class="pf-tgroup" role="group" aria-label="Tool">
-        <button data-tool="hand" title="Scroll" aria-label="Scroll">${svg("hand")}</button>
-        <button data-tool="pen" title="Pen" aria-label="Pen">${svg("pencil")}</button>
-        <button data-tool="hl" title="Highlighter" aria-label="Highlighter">${svg("highlighter")}</button>
-        <button data-tool="text" title="Text" aria-label="Text">${svg("type")}</button>
-        <button data-tool="eraser" title="Eraser" aria-label="Eraser">${svg("eraser")}</button>
-      </div>
-      <div class="pf-colors" role="group" aria-label="Color">${COLORS.map((c, i) => `<button data-color="${c}" aria-label="Color ${i + 1}" aria-pressed="${i === 0}"><i style="background:${c}"></i></button>`).join("")}</div>
-      <button class="icon-btn" id="pf-undo" aria-label="Undo" title="Undo" disabled>${svg("undo2")}</button>
-      <span class="pf-zoom"><button class="icon-btn" id="pf-zout" aria-label="Zoom out">${svg("zoomOut")}</button><span id="pf-zlvl">100%</span><button class="icon-btn" id="pf-zin" aria-label="Zoom in">${svg("zoomIn")}</button></span>
-      <span class="pf-hint" id="pf-hint"></span>
+  kit(el); el.classList.add("pf");
+  el.innerHTML = `<div class="ap-bar ak-bar pf-bar">
+      <button class="ap-home ak-back" data-home aria-label="Home">${svg("chevronLeft")}<span>Home</span></button>
+      <button class="ak-back" id="pf-back" aria-label="All PDFs" hidden>${svg("chevronLeft")}<span>PDFs</span></button>
+      <span class="ak-ic" aria-hidden="true">${appIcon("pdf")}</span>
+      <span class="pf-head"><h1 class="ap-title ak-title" id="pf-title">PDF editor</h1><span class="pf-sub" id="pf-sub"></span></span>
       <span class="ap-spacer"></span>
-      ${notesButton("pf-notes")}
-      <button class="pill-btn" id="pf-export">${svg("download")} Save as PDF</button>
+      <span class="pf-saved" id="pf-saved" hidden></span>
+      <span class="pf-vsep pf-dt"></span>
+      <button class="ak-circle pf-notes pf-dt" aria-label="Notes" aria-pressed="false" title="Study guides, questions and notes from your milestones">${svg("notebook")}</button>
+      <button class="ak-circle pf-dt" id="pf-undo" aria-label="Undo" title="Undo" disabled>${svg("undo2")}</button>
+      <button class="ak-circle pf-dt" id="pf-more" aria-label="More">${svg("ellipsis")}</button>
+      <button class="ak-solid pf-dt" id="pf-export">${svg("download")}<span>Save as PDF</span></button>
     </div>
-    <div class="pf-split"><div class="ap-scroll pf-main" id="pf-main"></div><aside id="pf-np"></aside></div>`;
+    <div class="pf-split">
+      <section class="pf-stage" aria-label="PDF">
+        <nav class="pf-rail" id="pf-rail" aria-label="Pages"></nav>
+        <div class="ap-scroll pf-main" id="pf-main"></div>
+        <div class="pf-dock" id="pf-tools" hidden>
+          <span class="pf-hint" id="pf-hint"></span>
+          <div class="pf-pill" role="toolbar" aria-label="Tools">
+            <span class="pf-tgroup" role="group" aria-label="Tool">
+              <button data-tool="hand" title="Scroll (H)" aria-label="Scroll">${svg("hand")}</button>
+              <button data-tool="pen" title="Pen (P)" aria-label="Pen">${svg("pencil")}</button>
+              <button data-tool="hl" title="Highlighter (L)" aria-label="Highlighter">${svg("highlighter")}</button>
+              <button data-tool="text" title="Text (T)" aria-label="Text">${svg("type")}</button>
+              <button data-tool="eraser" title="Eraser (E)" aria-label="Eraser">${svg("eraser")}</button>
+            </span>
+            <span class="pf-psep"></span>
+            <span class="pf-colors" role="group" aria-label="Color">${COLORS.map((c, i) => `<button data-color="${c}" aria-label="Color ${i + 1}" aria-pressed="${i === 0}" style="--c:${c}"></button>`).join("")}</span>
+            <span class="pf-psep pf-zsep"></span>
+            <span class="pf-zoom"><button id="pf-zout" aria-label="Zoom out">${svg("zoomOut")}</button><span id="pf-zlvl">100%</span><button id="pf-zin" aria-label="Zoom in">${svg("zoomIn")}</button></span>
+          </div>
+        </div>
+      </section>
+      <div class="pf-side"><section class="ak-card pf-turn" id="pf-turn" hidden></section><aside id="pf-np"></aside></div>
+    </div>`;
   notes = notesPanel({ host: el, panel: $("#pf-np"), button: el.querySelector(".pf-notes"), key: "pf-np-h",
     get: () => marks, set: async patch => { if (!marks) return; Object.assign(marks, patch); clearTimeout(saveT); saveT = null; await saveNow(); } });
   el.querySelector(".pf-notes").onclick = () => notes.toggle();
   $("#pf-back").onclick = () => go("");
+  $("#pf-more").onclick = e => popMenu(e.currentTarget, [
+    { label: "Fit to width", icon: "zoomIn", run: fitWidth },
+    { label: "Turn it in…", icon: "deadlines", run: turnSheet },
+    { label: "Send to my other devices", icon: "arrowLeftRight", run: async () => {
+      try { await files.add(new File([await files.blob(fileId)], meta.name, { type: "application/pdf" }), { scope: "transfer" }); ctx0.toast("Sent the original. Save as PDF sends your marks too."); } catch (err) { ctx0.toast(files.errorText(err)); }
+    } },
+    { label: "All PDFs", icon: "chevronLeft", run: () => go("") },
+  ]);
+  $("#pf-rail").addEventListener("click", e => {
+    const b = e.target.closest("[data-page]"); if (!b) return;
+    const p = pages[+b.dataset.page - 1]; if (!p) return;
+    const main = $("#pf-main");
+    main.scrollTo({ top: p.wrap.offsetTop - 12, behavior: "smooth" });
+  });
   el.querySelectorAll("[data-tool]").forEach(b => b.onclick = () => setTool(b.dataset.tool));
   el.querySelectorAll("[data-color]").forEach(b => b.onclick = () => {
     color = b.dataset.color; el.querySelectorAll("[data-color]").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
@@ -434,6 +520,8 @@ async function mount(el, ctx) {
   $("#pf-zout").onclick = () => setZoom(Math.max(0.3, zoom / 1.2));
   $("#pf-export").onclick = e => exportPdf(e.currentTarget);
   const main = $("#pf-main");
+  let st = null;
+  main.addEventListener("scroll", () => { if (!doc) return; clearTimeout(st); st = setTimeout(currentPage, 80); }, { passive: true });
   main.addEventListener("pointerdown", e => { if (e.target.closest(".pf-text")) onTextTap(e); else onDown(e); });
   main.addEventListener("pointermove", onMove);
   main.addEventListener("pointerup", onUp);
