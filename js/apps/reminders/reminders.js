@@ -11,7 +11,9 @@
 //
 // It runs while GooseOS is open (an installed window counts, even minimized).
 import * as store from "../../store.js";
-import { svg } from "../../icons.js";
+import { svg, appIcon } from "../../icons.js";
+import { kit, appBar, label as kLabel } from "../kit.js";
+import { courseColor } from "../deadlines/deadlines.js";
 import * as agenda from "../../agenda.js";
 import * as notify from "../../notify.js";
 import { isInClass } from "../schedule/schedule.js";
@@ -200,27 +202,28 @@ const $ = s => root.querySelector(s);
 function permCard() {
   const p = notify.permission();
   if (p === "granted") return "";
-  if (!notify.supported) return `<div class="ap-card pad rm-perm"><b>This browser can't show notifications</b><span>Reminders will show inside GooseOS while it's open.</span></div>`;
-  if (p === "denied") return `<div class="ap-card pad rm-perm"><b>Notifications are blocked</b><span>Click the lock or settings icon next to the address bar (or in the app window's title bar), set <b>Notifications</b> to Allow, then reload GooseOS. Until then, reminders show inside GooseOS while it's open.</span></div>`;
-  return `<div class="ap-card pad rm-perm"><b>Turn on notifications</b><span>So reminders reach you even when you're in another window.</span><button class="pill-btn" id="rm-allow" style="align-self:flex-start">Turn on notifications</button></div>`;
+  if (!notify.supported) return `<div class="ak-card rm-perm"><b>This browser can't show notifications</b><span>Reminders will show inside GooseOS while it's open.</span></div>`;
+  if (p === "denied") return `<div class="ak-card rm-perm"><b>Notifications are blocked</b><span>Click the lock or settings icon next to the address bar (or in the app window's title bar), set <b>Notifications</b> to Allow, then reload GooseOS. Until then, reminders show inside GooseOS while it's open.</span></div>`;
+  return `<div class="ak-card rm-perm"><b>Turn on notifications</b><span>So reminders reach you even when you're in another window.</span><button class="ak-ghost" id="rm-allow">${svg("bell")}Turn on notifications</button></div>`;
 }
 
 /* Calendar feed: reminders that reach your phone when GooseOS is closed (js/feed.js). */
 async function feedCard() {
   const link = await feed.getLink();
-  const head = `<b>Get reminders on your phone</b>`;
+  const head = kLabel("On your phone", link ? `<span class="rm-on"><i></i>link on</span>` : "");
   if (!link) {
     const why = `<span>GooseOS can only remind you while it's open. Add your deadlines to your phone's calendar and it alerts you any time, with the same timing as “How hard to nag”.</span>`;
     return sync.signedIn()
-      ? `<div class="ap-card pad rm-feed">${head}${why}<button class="pill-btn" id="rm-feed-make" style="align-self:flex-start">Make my calendar link</button></div>`
-      : `<div class="ap-card pad rm-feed">${head}${why}<span>This needs sync, so your phone can reach your deadlines.</span><button class="pill-btn secondary" data-open="settings" style="align-self:flex-start">${sync.enabled ? "Sign in to sync" : "Sync is off"}</button></div>`;
+      ? `<div class="ak-card rm-feed">${head}${why}<span class="rm-grow"></span><button class="ak-ghost sm" id="rm-feed-make">${svg("calendar")}Make my calendar link</button></div>`
+      : `<div class="ak-card rm-feed">${head}${why}<span>This needs sync, so your phone can reach your deadlines.</span><span class="rm-grow"></span><button class="ak-ghost sm" data-open="settings">${sync.enabled ? "Sign in to sync" : "Sync is off"}</button></div>`;
   }
   const local = ["localhost", "127.0.0.1"].includes(location.hostname);
-  return `<div class="ap-card pad rm-feed">${head}
-    <span>Your calendar link is on. Open it on your phone to subscribe. New and changed deadlines show up there on their own, usually within an hour or so.</span>
+  return `<div class="ak-card rm-feed">${head}
+    <span>Your deadlines are in your phone's calendar, so it alerts you with the same timing even when GooseOS is closed. New and changed deadlines show up there within an hour or so.</span>
     ${local ? `<span class="rm-feed-warn">You're on this computer's test address, so this link won't work on a phone. Make it from the real GooseOS site.</span>` : ""}
-    <div class="rm-feed-row"><a class="pill-btn" href="${esc(feed.urlFor(link.token, "webcal"))}">Add to calendar</a><button class="pill-btn secondary" id="rm-feed-copy">${svg("copy")}Copy link</button><button class="link-btn" id="rm-feed-off">Turn off</button></div>
-    <span class="ap-hint">On iPhone, if alerts don't appear, open the subscribed calendar's settings and switch off “Remove Alerts”. Google Calendar ignores a feed's alerts, so set default notifications for the calendar there. Keep this link private: anyone with it can see your deadline titles.</span>
+    <span class="rm-grow"></span>
+    <div class="rm-feed-row"><a class="ak-ghost sm" href="${esc(feed.urlFor(link.token, "webcal"))}">${svg("calendar")}Add to calendar</a><button class="ak-ghost sm" id="rm-feed-copy">${svg("copy")}Copy link</button><button class="rm-off" id="rm-feed-off">Turn off</button></div>
+    <span class="rm-hint">On iPhone, if alerts don't appear, open the subscribed calendar's settings and switch off “Remove Alerts”. Google Calendar ignores a feed's alerts, so set default notifications for the calendar there. Keep this link private: anyone with it can see your deadline titles.</span>
   </div>`;
 }
 
@@ -230,16 +233,68 @@ async function nextFor(item, settings, now) {
   const steps = stepsFor(item, settings, now + LATE_FOR);
   const sent = new Set(st.sent || []);
   const s = steps.find(x => x.at > now && !sent.has(x.id));
-  return s ? { at: s.at } : null;
+  return s ? { at: s.at, id: s.id } : null;
 }
 
-function itemRow(item, extra, now) {
-  const late = item.due < now;
-  return `<div class="ap-row" data-key="${esc(item.key)}">
+const timeOf = t => new Date(t).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+function dayOf(t, now) {
+  const d0 = new Date(now); d0.setHours(0, 0, 0, 0);
+  const days = Math.floor((t - +d0) / D);
+  if (days === 0) return new Date(t).getHours() >= 18 ? "Tonight" : "Today";
+  if (days === 1) return "Tomorrow";
+  if (days > 1 && days < 7) return new Date(t).toLocaleDateString(undefined, { weekday: "short" });
+  return new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+const STEP_TEXT = { "3d": "3 days before", "1d": "1 day before", morning: "Morning of", "6h": "6 hours before", "3h": "3 hours before", "1h": "1 hour before", "30m": "30 min before" };
+let lists0 = [];
+function dotFor(item) {
+  if (item.course) return courseColor(item.course);
+  const l = item.list && lists0.find(x => x.id === item.list);
+  return l ? l.color : "var(--k-faint)";
+}
+
+/** The nag timing for one level, drawn as a small timeline: dots before the due line, then late nags. */
+function rampSvg(level) {
+  const ids = RAMPS[level] || RAMPS.normal, X0 = 20, DUE = 290;
+  const hrs = { "3d": 72, "1d": 24, morning: 10, "6h": 6, "3h": 3, "1h": 1, "30m": 0.5 };
+  const xOf = id => Math.round(DUE - (DUE - X0) * Math.log(1 + hrs[id]) / Math.log(73));
+  const lab = { "3d": "3d", "1d": "1d", morning: "9 AM", "6h": "6h", "3h": "3h", "1h": "1h", "30m": "30m" };
+  let lastX = -99, flip = false;
+  const dots = ids.map(id => {
+    const x = xOf(id); flip = x - lastX < 26 ? !flip : false; lastX = x;
+    return `<circle cx="${x}" cy="34" r="6" fill="var(--k-ink)"/><text x="${x}" y="${flip ? 58 : 16}" text-anchor="middle" font-size="12" fill="var(--k-muted)">${lab[id]}</text>`;
+  }).join("");
+  const label = `${level[0].toUpperCase() + level.slice(1)}: ${RAMP_TEXT[level]}, then every 2 hours once late`;
+  return `<svg class="rm-ramp" viewBox="0 0 380 74" role="img" aria-label="${esc(label)}">
+    <path d="M${X0} 34H${DUE}" stroke="var(--k-line2)" stroke-width="2"/>
+    <path d="M${DUE} 34H372" stroke="var(--k-orange)" stroke-width="2" stroke-dasharray="3 5"/>
+    ${dots}
+    <path d="M${DUE} 22v24" stroke="var(--k-orange)" stroke-width="2.5" stroke-linecap="round"/>
+    <text x="${DUE}" y="16" text-anchor="middle" font-size="12" font-weight="500" fill="var(--k-ink)">Due</text>
+    <circle cx="312" cy="34" r="4" fill="var(--k-card)" stroke="var(--k-orange)" stroke-width="2"/><circle cx="334" cy="34" r="4" fill="var(--k-card)" stroke="var(--k-orange)" stroke-width="2"/><circle cx="356" cy="34" r="4" fill="var(--k-card)" stroke="var(--k-orange)" stroke-width="2"/>
+    <text x="334" y="70" text-anchor="middle" font-size="11.5" fill="var(--k-faint)">every 2 h late</text>
+    <text x="${X0}" y="70" font-size="11.5" fill="var(--k-faint)">before a deadline or exam</text>
+  </svg>`;
+}
+
+function itemRow(item, n, now) {
+  const sub = n.snoozed ? `Snoozed until ${dayOf(n.at, now).toLowerCase()} · due ${dueLabel(item.due)}` : `${STEP_TEXT[n.id] || "Reminder"} · due ${dueLabel(item.due)}`;
+  return `<div class="rm-row" data-key="${esc(item.key)}">
     <button class="ap-check" data-act="done" aria-label="Mark done">${svg("check")}</button>
-    <button class="grow rm-open" data-act="open" style="border:0;background:none;text-align:left;padding:0;color:inherit"><span class="t">${esc(titleOf(item))}</span><span class="s">${esc(extra)}</span></button>
-    ${late ? `<span class="ap-pill bad">late</span>` : ""}
-    <button class="icon-btn" data-act="snooze" aria-label="Snooze" title="Snooze" aria-haspopup="menu">${svg("bellOff")}</button>
+    <span class="rm-when"><b>${timeOf(n.at)}</b><span>${esc(dayOf(n.at, now))}</span></span>
+    <span class="rm-vr"></span>
+    <button class="grow rm-open" data-act="open"><span class="t"><i style="background:${esc(dotFor(item))}"></i><span>${esc(titleOf(item))}</span>${n.snoozed ? `<span class="rm-snzd">snoozed</span>` : ""}</span><span class="s">${esc(sub)}</span></button>
+    <button class="rm-snzb" data-act="snooze" aria-label="Snooze" title="Snooze" aria-haspopup="menu">${svg("bellOff")}</button>
+  </div>`;
+}
+function lateRow(item, n, now) {
+  const late = now - item.due;
+  return `<div class="rm-late" data-key="${esc(item.key)}">
+    <span class="rm-late-ic">${appIcon("deadlines", { urgent: true })}</span>
+    <button class="grow rm-open" data-act="open"><span class="t">${esc(titleOf(item))}</span><span class="s">Was due ${esc(dueLabel(item.due))}${n ? ` · next nag ${n.snoozed ? "after snooze, " : ""}at ${timeOf(n.at)}` : ""}</span></button>
+    <span class="ak-chip orange">${late < D ? Math.max(1, Math.round(late / H)) + " h" : Math.round(late / D) + " d"} late</span>
+    <button class="ak-ghost sm" data-act="snooze" aria-haspopup="menu">${svg("bellOff")}Snooze</button>
+    <button class="ak-solid sm" data-act="done">${svg("check")}Done</button>
   </div>`;
 }
 
@@ -253,37 +308,49 @@ async function renderNow() {
   const upcoming = [];
   for (const i of dated.filter(i => i.due >= now)) { const n = await nextFor(i, settings, now); if (n) upcoming.push({ item: i, n }); }
   upcoming.sort((a, b) => a.n.at - b.n.at);
-  const fmtAt = t => { const s = dueLabel(t); return s; };
+  const lateNext = await Promise.all(late.map(i => nextFor(i, settings, now)));
   const missedList = ((missed && missed.list) || []).filter(m => now - m.at < 2 * D);
+
+  // header chips: holding during class, notifications
+  const cls = settings.holdInClass ? await isInClass(now).catch(() => null) : null;
+  const hold = $("#rm-hold");
+  hold.hidden = !cls;
+  if (cls) hold.innerHTML = `<span class="rm-hold-ic">${appIcon("schedule")}</span><span><b>Holding during ${esc(cls.course.code)}</b> · until ${timeOf(cls.end)}</span>`;
+  const p = notify.permission(), perm = $("#rm-perm");
+  perm.innerHTML = `<i style="background:${p === "granted" ? "var(--k-green)" : "var(--k-orange)"}"></i>${p === "granted" ? "Notifications on" : p === "denied" ? "Notifications blocked" : "Notifications off"}`;
 
   const feedHtml = await feedCard();
   const [lists, link] = await Promise.all([loadLists(), feed.getLink()]);
+  lists0 = lists;
   const skip = new Set(settings.feedSkip || []);
   const LEVELS = [["", "Same"], ["chill", "Chill"], ["normal", "Normal"], ["relentless", "Relentless"], ["off", "Off"]];
-  const byListHtml = `<div class="rm-lists"><span class="rm-lists-h">By list</span>${lists.map(l => `<div class="rm-lrow">
+  const byListHtml = `<div class="rm-lists"><div class="rm-lhead"><span>List</span><span>Nag</span>${link ? `<span>Phone</span>` : ""}</div>${lists.map(l => `<div class="rm-lrow">
       <span class="rm-lname"><i style="background:${esc(l.color)}"></i>${esc(l.name)}</span>
-      <select class="field" data-blist="${esc(l.id)}" aria-label="How hard to nag for ${esc(l.name)}">${LEVELS.map(([v, t]) => `<option value="${v}" ${(settings.byList || {})[l.id] === v || (!v && !(settings.byList || {})[l.id]) ? "selected" : ""}>${t}</option>`).join("")}</select>
-      ${link ? `<label class="rm-phone"><input type="checkbox" data-flist="${esc(l.id)}" ${skip.has(l.id) ? "" : "checked"}> Phone</label>` : ""}
-    </div>`).join("")}
-    <span class="ap-hint">“Same” follows the setting above. “Off” means no pings for that list${link ? ", and Phone picks which lists go to your phone's calendar" : ""}.</span></div>`;
+      <select class="rm-sel" data-blist="${esc(l.id)}" aria-label="How hard to nag for ${esc(l.name)}">${LEVELS.map(([v, t]) => `<option value="${v}" ${(settings.byList || {})[l.id] === v || (!v && !(settings.byList || {})[l.id]) ? "selected" : ""}>${t}</option>`).join("")}</select>
+      ${link ? `<label class="rm-sw"><input type="checkbox" role="switch" data-flist="${esc(l.id)}" ${skip.has(l.id) ? "" : "checked"} aria-label="Send ${esc(l.name)} to phone"><i></i></label>` : ""}
+    </div>`).join("")}</div>`;
 
-  $("#rm-body").innerHTML = `
+  $("#rm-main").innerHTML = `
     ${permCard()}
-    ${feedHtml}
-    ${missedList.length ? `<section class="ap-sec"><h3>While GooseOS was closed<span class="n">${missedList.length}</span><span class="ap-spacer"></span><button class="link-btn" id="rm-clear" style="font-size:12.5px;padding:0">Clear</button></h3><div class="ap-card">${missedList.map(m => `<div class="ap-row"><span class="grow"><span class="t">${esc(m.title)}</span><span class="s">Reminder was due ${esc(dueLabel(m.at))}</span></span></div>`).join("")}</div></section>` : ""}
-    ${late.length ? `<section class="ap-sec bad"><h3>Overdue<span class="n">${late.length}</span></h3><div class="ap-card">${late.map(i => itemRow(i, `Was due ${dueLabel(i.due)} · nagging every 2 hours`, now)).join("")}</div></section>` : ""}
-    <section class="ap-sec"><h3>Next reminders</h3><div class="ap-card">${upcoming.length ? upcoming.slice(0, 12).map(({ item, n }) => itemRow(item, `${n.snoozed ? "Snoozed until" : "Next reminder"} ${fmtAt(n.at)} · due ${dueLabel(item.due)}`, now)).join("") : `<div class="ap-empty"><b>Nothing to remind you about</b>Add deadlines in Deadlines and they'll show up here.</div>`}</div></section>
-    <section class="ap-sec"><h3>How hard to nag</h3><div class="ap-card pad">
-      <div class="ap-tabs rm-int" role="group" aria-label="Reminder intensity" style="align-self:flex-start">${["chill", "normal", "relentless"].map(k => `<button data-int="${k}" aria-pressed="${settings.intensity === k}">${k[0].toUpperCase() + k.slice(1)}</button>`).join("")}</div>
-      <span class="ap-hint">For deadlines: ${RAMP_TEXT[settings.intensity]}, then every 2 hours once it's late. Project steps and to-dos get 1 day before and the morning of.</span>
+    ${late.length ? `<section class="ak-card rm-latec">${kLabel(`Overdue · ${late.length}`, "nags every 2 hours until done")}${late.map((i, k) => lateRow(i, lateNext[k], now)).join("")}</section>` : ""}
+    <section class="ak-card rm-next">${kLabel("Next reminders", "from Deadlines, Milestones and your lists")}
+      ${upcoming.length ? upcoming.slice(0, 12).map(({ item, n }) => itemRow(item, n, now)).join("") : `<div class="ap-empty"><b>Nothing to remind you about</b>Add deadlines in Deadlines and they'll show up here.</div>`}</section>
+    <div class="rm-pair">
+      ${missedList.length ? `<section class="ak-card rm-missed">${kLabel(`While GooseOS was closed · ${missedList.length}`, `<button class="rm-link" id="rm-clear">Clear</button>`)}${missedList.map(m => `<span class="rm-mi"><b>${esc(m.title)}</b><span>Reminder was due ${esc(dueLabel(m.at))}</span></span>`).join("")}</section>` : ""}
+      ${feedHtml}
+    </div>`;
+  $("#rm-side").innerHTML = `<section class="ak-card rm-howc">${kLabel("How hard to nag")}
+      <div class="rm-seg" role="group" aria-label="How hard to nag">${["chill", "normal", "relentless"].map(k => `<button data-int="${k}" aria-pressed="${settings.intensity === k}">${k[0].toUpperCase() + k.slice(1)}</button>`).join("")}</div>
+      ${rampSvg(settings.intensity)}
+      <span class="rm-hint">Project steps and to-dos get 1 day before and the morning of.</span>
       ${byListHtml}
-      <div class="rm-grid">
-        <label>Quiet from<input class="field" type="time" id="rm-qf" value="${esc(settings.quietFrom)}"></label>
-        <label>Quiet until<input class="field" type="time" id="rm-qt" value="${esc(settings.quietTo)}"></label>
-      </div>
-      <label class="rm-toggle"><input type="checkbox" id="rm-class" ${settings.holdInClass ? "checked" : ""}> Hold reminders during class (uses your Schedule)</label>
-      <button class="pill-btn secondary" id="rm-test" style="align-self:flex-start">Send a test reminder</button>
-    </div></section>`;
+      <span class="rm-hr"></span>
+      <div class="rm-quiet"><span class="rm-qh">${svg("moon")}Quiet hours</span>
+        <div class="rm-qrow"><input class="rm-time" type="time" id="rm-qf" value="${esc(settings.quietFrom)}" aria-label="Quiet from"><span>to</span><input class="rm-time" type="time" id="rm-qt" value="${esc(settings.quietTo)}" aria-label="Quiet until"></div></div>
+      <label class="rm-holdrow"><span class="rm-hold-ic">${appIcon("schedule")}</span><span class="grow"><b>Hold during class</b><span>Waits for class to end, using Schedule</span></span><span class="rm-sw"><input type="checkbox" role="switch" id="rm-class" ${settings.holdInClass ? "checked" : ""}><i></i></span></label>
+      <span class="rm-hr"></span>
+      <button class="ak-ghost" id="rm-test">${svg("bell")}Send a test reminder</button>
+    </section>`;
 
   const allow = $("#rm-allow");
   if (allow) allow.onclick = async () => { const p = await notify.ask(); ctx0.toast(p === "granted" ? "Reminders are on." : "Notifications weren't allowed."); render(); };
@@ -352,10 +419,10 @@ function loadCss() {
 
 async function mount(el, ctx) {
   root = el; loadCss();
-  el.classList.add("ap");
+  kit(el); el.classList.add("rm");
   el.innerHTML = `
-    <div class="ap-bar"><button class="ap-home" data-home aria-label="Home">${svg("chevronLeft")}Home</button><span class="ap-title">Reminders</span></div>
-    <div class="ap-scroll"><div class="ap-body" id="rm-body"></div></div>`;
+    ${appBar({ id: "reminders", name: "Reminders", right: `<span class="rm-chip" id="rm-hold" hidden></span><span class="rm-chip" id="rm-perm"></span>` })}
+    <div class="ap-scroll"><div class="ap-body rm-body" id="rm-body"><div class="rm-cols"><div class="rm-main" id="rm-main"></div><aside class="rm-side" id="rm-side"></aside></div></div></div>`;
   el.addEventListener("click", async e => {
     const pick = e.target.closest("[data-snz]");
     if (pick) {
