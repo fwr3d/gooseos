@@ -14,7 +14,8 @@
 // Dues: open deadlines with an amount (deadlines.js, cents). The ones due before
 // the month ends are held back from what's left, so "safe to spend" leaves room for them.
 import * as store from "../../store.js";
-import { svg, tile } from "../../icons.js";
+import { svg, tile, appIcon } from "../../icons.js";
+import { kit, appBar, label as kLabel } from "../kit.js";
 import { loadDeadlines } from "../deadlines/deadlines.js";
 import { dueLabel } from "../deadlines/parse.js";
 
@@ -203,6 +204,9 @@ const render = latest(renderNow);
 async function renderNow() {
   root.querySelectorAll(".ap-tabs button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.tab === tab)));
   const st = await status();
+  const chip = root.querySelector("#wl-status");
+  if (chip) { chip.hidden = !st; if (st) chip.textContent = `${whole(st.s.monthlyCents)} a month · payday the ${ord(st.s.payday || 1)}`; }
+  root.classList.toggle("wl-recap", tab === "recap");
   if (!st) return renderSetup();
   if (tab === "recap") renderRecap(st); else renderBudget(st);
 }
@@ -265,27 +269,28 @@ function renderBudget(st) {
   const days = [];
   for (const p of shown) { const d = dayStart(p.at); let g = days.find(x => x.d === d); if (!g) days.push(g = { d, items: [] }); g.items.push(p); }
   const lastWeekDay = wd(weekEnd - D);
-  $("#wl-body").innerHTML = `
-    <section class="ap-card pad wl-hero">
-      <span class="wl-k">Safe to spend</span>
+  // this month by category and the last 8 weeks, for the side column
+  const ms = monthStats(s, list, per);
+  const mcats = Object.entries(ms.by).sort((a, b) => b[1] - a[1]);
+  const thisWeek = weekOf(Date.now(), s.weekStart);
+  const weeks = [...Array(8)].map((_, i) => { const a = addDays(thisWeek, -7 * (7 - i)); return spent(list, a, addDays(a, 7)); });
+  const share = s.monthlyCents * 7 / 30.44, maxBar = Math.max(share, ...weeks, 1);
+  const monthCap = base.partial ? base.cents : s.monthlyCents;
+  const todayPct = Math.round(Math.min(1, daysBetween(per.start, Date.now()) / Math.max(1, per.days)) * 100);
+  $("#wl-body").innerHTML = `<div class="wl-cols"><div class="wl-main">
+    <section class="ak-card wl-hero"><div class="wl-hero-l">
+      <span class="ak-label"><span>Safe to spend</span></span>
       <div class="wl-big ${left < 0 ? "over" : ""}">${left < 0 ? `${whole(left)}<span>over for the month</span>` : `${daily(perDay)}<span>/day</span>`}</div>
-      ${st.showWeek ? `${meter(weekSpent, weekShare, st.weekTone)}
-      <div class="wl-sub"><span>This week ${money(weekSpent)} of ${whole(weekShare)}</span><span>${weekLeft >= 0 ? `${whole(weekLeft)} left${daysBetween(Date.now(), weekEnd) > 1 ? ` through ${lastWeekDay}` : " today"}` : `${whole(weekLeft)} over this week`}</span></div>`
+      ${st.showWeek ? `<div class="wl-wk">${meter(weekSpent, weekShare, st.weekTone)}
+      <div class="wl-sub"><span>This week <b>${money(weekSpent)}</b> of ${whole(weekShare)}</span><span>${weekLeft >= 0 ? `${whole(weekLeft)} left${daysBetween(Date.now(), weekEnd) > 1 ? ` through ${lastWeekDay}` : " today"}` : `${whole(weekLeft)} over this week`}</span></div></div>`
       : `<div class="wl-sub"><span>Weekly budget starts ${wd(weekEnd, "long")}</span><span>about ${whole(Math.min(Math.max(0, left), perDay * 7))}/week</span></div>`}
-      <div class="wl-month">
-        <div class="wl-sub"><span><b>${left < 0 ? `${whole(left)} over` : `${whole(left)} left`}</b> of ${whole(base.partial ? base.cents : s.monthlyCents)}${base.partial ? " (since you started)" : ""}</span><span>${daysLeft} day${daysLeft === 1 ? "" : "s"} left in ${periodName(per, s.payday)}</span></div>
-        ${meter(base.cents - left, base.cents, tone, "thin")}
-        ${st.reserved ? `<div class="wl-sub"><span>Holding ${money(st.reserved)} for ${st.held.length === 1 ? "a due" : `${st.held.length} dues`} below</span></div>` : ""}
-      </div>
-    </section>
-
-    ${st.dues.length ? `<section class="ap-sec"><h3>Upcoming dues<span class="n">${st.dues.length}</span></h3>
-      <div class="ap-card">${st.dues.map(d => {
-        const held = st.held.includes(d), late = d.due && d.due < Date.now();
-        return `<div class="ap-row wl-row wl-due"><i class="ap-swatch" style="background:${late ? "var(--bad)" : "var(--warn)"}"></i>
-          <a class="grow wl-edit" href="#deadlines/${encodeURIComponent(d.id)}"><span class="t">${esc(d.title)}</span><span class="s ${late ? "bad" : ""}">${esc([late ? "Overdue" : "", d.due ? dueLabel(d.due) : "No date", held ? "" : "next month"].filter(Boolean).join(" · "))}</span></a>
-          <b class="wl-amt">${money(d.cents)}</b><button class="pill-btn secondary wl-paid" data-paid="${esc(d.id)}">Paid</button></div>`;
-      }).join("")}</div></section>` : ""}
+    </div>
+    <div class="wl-month">
+      <div class="wl-sub"><span><b class="wl-left">${left < 0 ? `${whole(left)} over` : `${whole(left)} left`}</b> of ${whole(monthCap)}${base.partial ? " (since you started)" : ""}</span></div>
+      <span class="wl-mbar"><i style="width:${monthCap > 0 ? Math.min(100, Math.max(0, Math.round((base.cents - left) / base.cents * 100))) : 100}%"></i><b style="left:${todayPct}%"></b></span>
+      <div class="wl-sub"><span>Spent ${whole(Math.max(0, base.cents - left))}</span><span>${daysLeft} day${daysLeft === 1 ? "" : "s"} left in ${periodName(per, s.payday)}</span></div>
+      ${st.reserved ? `<span class="wl-hold"><i></i>Holding <b>${money(st.reserved)}</b> for ${st.held.length === 1 ? esc(st.held[0].title) : `${st.held.length} dues`}</span>` : ""}
+    </div></section>
 
     <form class="ap-input wl-quick" id="wl-quick" autocomplete="off">
       ${svg("plus")}<input id="wl-text" placeholder="45 kroger" aria-label="Amount and place, like 45 kroger" enterkeyhint="done">
@@ -295,16 +300,37 @@ function renderBudget(st) {
       ${[["auto", "Auto"], ...Object.entries(CATS).map(([k, v]) => [k, v.label])].map(([k, l]) => `<button type="button" data-cat="${k}" aria-pressed="${pickCat === k}">${k !== "auto" ? `<i style="background:${CATS[k].color}"></i>` : ""}${l}</button>`).join("")}
     </div>
 
-    ${chips.length ? `<section class="ap-sec"><h3>Usual</h3><div class="wl-chips">${chips.map((c, i) => `<button class="wl-chip" data-usual="${i}"><i style="background:${cat(c.cat).color}"></i><b>${esc(c.place)}</b><span>${money(c.cents)}</span></button>`).join("")}</div></section>`
+    ${chips.length ? `<section>${kLabel("Usual", "one tap logs it")}<div class="wl-chips">${chips.map((c, i) => `<button class="wl-chip" data-usual="${i}"><b><i style="background:${cat(c.cat).color}"></i>${esc(c.place)}</b><span>${money(c.cents)}</span></button>`).join("")}</div></section>`
       : `<p class="wl-note wl-tip">Type an amount and a place, like <b>45 kroger</b>. Pick a category above, or leave it on Auto. Places you buy from often turn into one-tap buttons here.</p>`}
 
-    <section class="ap-sec"><h3>This week<span class="n">${shown.length}</span></h3>
-      ${days.length ? `<div class="ap-card">${days.map(g => `<div class="wl-day"><span>${new Date(g.d).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}</span><span>${money(g.items.reduce((n, p) => n + p.cents, 0))}</span></div>
-        ${g.items.map(p => `<div class="ap-row wl-row" data-p="${p.id}"><i class="ap-swatch" style="background:${cat(p.cat).color}"></i>
+    <section>${kLabel("This week", `${shown.length} purchase${shown.length === 1 ? "" : "s"}`)}
+      ${days.length ? `<div class="wl-list">${days.map(g => `<div class="wl-day"><span>${new Date(g.d).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}</span><span>${money(g.items.reduce((n, p) => n + p.cents, 0))}</span></div>
+        ${g.items.map(p => `<div class="wl-row" data-p="${p.id}"><span class="wl-dot"><i style="background:${cat(p.cat).color}"></i></span>
           <button class="grow wl-edit" data-edit="${p.id}" aria-label="Edit ${esc(p.place || cat(p.cat).label)}"><span class="t">${esc(p.place || cat(p.cat).label)}</span><span class="s">${esc(cat(p.cat).label)} · ${new Date(p.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}${p.note ? ` · ${esc(p.note)}` : ""}${p.at < base.from ? " · before you started" : ""}</span></button>
-          <b class="wl-amt">${money(p.cents)}</b><button class="icon-btn" data-rm="${p.id}" aria-label="Remove">${svg("x")}</button></div>`).join("")}`).join("")}</div>`
-      : `<div class="ap-card"><div class="ap-empty"><b>Nothing logged this week</b>Your week runs ${wd(weekOf(Date.now(), s.weekStart), "long")} to ${wd(addDays(weekOf(Date.now(), s.weekStart), 6), "long")}.</div></div>`}
-    </section>`;
+          <b class="wl-amt">${money(p.cents)}</b><button class="wl-x" data-rm="${p.id}" aria-label="Remove ${esc(p.place || cat(p.cat).label)}">${svg("x")}</button></div>`).join("")}`).join("")}</div>`
+      : `<div class="wl-list"><div class="ap-empty"><b>Nothing logged this week</b>Your week runs ${wd(weekOf(Date.now(), s.weekStart), "long")} to ${wd(addDays(weekOf(Date.now(), s.weekStart), 6), "long")}.</div></div>`}
+    </section>
+  </div>
+  <aside class="wl-side">
+    ${st.dues.length ? `<section class="ak-card wl-dues">${kLabel("Upcoming dues", "from Deadlines")}
+      ${st.dues.map(d => {
+        const held = st.held.includes(d), late = d.due && d.due < Date.now();
+        const soon = d.due && d.due - Date.now() < 7 * D;
+        return `<div class="wl-due"><span class="wl-due-ic">${appIcon("deadlines", { ring: soon && !late ? Math.max(0.05, 1 - (d.due - Date.now()) / (7 * D)) : null, urgent: !!late })}</span>
+          <a class="grow wl-edit" href="#deadlines/${encodeURIComponent(d.id)}"><span class="t">${esc(d.title)}</span><span class="s ${late || soon ? "due" : ""}">${esc([late ? "Overdue" : "", d.due ? dueLabel(d.due) : "No date", held ? "held this month" : "after payday"].filter(Boolean).join(" · "))}</span></a>
+          <b class="wl-amt green">${money(d.cents)}</b><button class="ak-ghost wl-paid" data-paid="${esc(d.id)}">Paid</button></div>`;
+      }).join("")}</section>` : ""}
+    <section class="ak-card wl-so">${kLabel("This month so far", `<button class="wl-link" data-open-recap>Open Recap</button>`)}
+      ${mcats.length ? `<span class="wl-stack">${mcats.map(([k, c]) => `<i style="flex:${c};background:${cat(k).color}"></i>`).join("")}</span>
+      <span class="wl-legend">${mcats.slice(0, 6).map(([k, c]) => `<span><i style="background:${cat(k).color}"></i>${cat(k).label}<b>${whole(c)}</b></span>`).join("")}</span>`
+      : `<span class="wl-note">Nothing logged in ${esc(periodName(per, s.payday))} yet.</span>`}
+      <span class="wl-hr"></span>
+      ${kLabel("Last 8 weeks")}
+      <span class="wl-weeks" style="--line:${(share / maxBar * 100).toFixed(1)}%"><i class="wl-share"></i>${weeks.map((w, i) => `<i class="${i === 7 ? "cur" : w > share ? "over" : ""}" style="height:${Math.max(2, Math.round(w / maxBar * 100))}%" title="${whole(w)}"></i>`).join("")}</span>
+      <span class="wl-note">Dashed line: an even week of ${whole(s.monthlyCents)} (${whole(share)}). Over it in orange.</span>
+    </section>
+  </aside></div>`;
+  root.querySelector("[data-open-recap]").onclick = () => { tab = "recap"; recapMonth = 0; setRoute(); root.querySelector(".ap-scroll").scrollTop = 0; render(); };
 
   $("#wl-quick").onsubmit = async e => {
     e.preventDefault();
@@ -488,11 +514,11 @@ function loadCss() {
 }
 async function mount(el, ctx) {
   ctx0 = ctx; root = el; loadCss();
-  el.classList.add("ap");
-  el.innerHTML = `<div class="ap-bar"><button class="ap-home" data-home aria-label="Home">${svg("chevronLeft")}Home</button><span class="ap-title">Wallet</span><span class="ap-spacer"></span>
-    <div class="ap-tabs" role="group" aria-label="View"><button data-tab="budget">Budget</button><button data-tab="recap">Recap</button></div>
-    <button class="icon-btn" id="wl-set" aria-label="Wallet settings">${svg("settings")}</button></div>
+  kit(el); el.classList.add("wl");
+  el.innerHTML = `${appBar({ id: "wallet", name: "Wallet", statusId: "wl-status",
+    right: `<button class="ak-circle" id="wl-set" aria-label="Wallet settings">${svg("settings")}</button>` })}
     <div class="ap-scroll"><div class="ap-body" id="wl-body"></div></div>`;
+  el.querySelector(".ak-title").insertAdjacentHTML("afterend", `<div class="ap-tabs wl-tabs" role="group" aria-label="View"><button data-tab="budget">Budget</button><button data-tab="recap">Recap</button></div>`);
   el.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { tab = b.dataset.tab; recapMonth = 0; setRoute(); el.querySelector(".ap-scroll").scrollTop = 0; render(); });
   $("#wl-set").onclick = async () => openSettings((await store.get(APP, "settings")) || { monthlyCents: 0, payday: 1, weekStart: "mon" });
   store.onChange(ch => { if (ch.source === "remote" && (ch.app === APP || ch.app === "deadlines") && ctx.isActive()) render(); });
