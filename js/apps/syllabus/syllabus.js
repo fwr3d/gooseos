@@ -3,8 +3,8 @@
 // go to Schedule's semester breaks, and grading weights go on the course.
 // Everything runs on the device.
 import * as store from "../../store.js";
-import { svg, tile } from "../../icons.js";
-import { toLocalInput } from "../deadlines/parse.js";
+import { svg, appIcon } from "../../icons.js";
+import { kit, appBar, label as kLabel } from "../kit.js";
 import { loadDeadlines, knownCourses, courseColor } from "../deadlines/deadlines.js";
 import { scanSyllabus, similar, ymd } from "./scan.js";
 
@@ -22,36 +22,59 @@ async function schedule() {
 
 let ctx0, root;
 const $ = s => root.querySelector(s);
-let state = { course: "", text: "", fileName: "", semStart: null, result: null };
+let state = { course: "", text: "", fileName: "", pages: 0, semStart: null, result: null, sel: 0 };
+const pad2 = n => String(n).padStart(2, "0");
+const hm = t => { const d = new Date(t); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+const clock = t => new Date(t).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+
+/* ---------- the header: steps, Start over, Import ---------- */
+function setStep(n) {
+  root.querySelectorAll(".sy-step").forEach((s, i) => {
+    const k = i + 1;
+    s.classList.toggle("on", k === n); s.classList.toggle("done", k < n || n === 4);
+    s.querySelector("i").innerHTML = k < n || n === 4 ? svg("check") : String(k);
+    if (k === n) s.setAttribute("aria-current", "step"); else s.removeAttribute("aria-current");
+  });
+  $("#sy-over").hidden = n !== 2; $("#sy-import").hidden = n !== 2;
+}
 
 /* ---------- step 1: paste or drop ---------- */
 async function renderStart() {
+  setStep(1);
   const { courses, semester } = await schedule();
   const names = [...new Set([...courses.map(c => c.code), ...(await knownCourses())])];
   if (!state.semStart && semester.start) state.semStart = semester.start;
-  $("#sy-main").innerHTML = `
-    <div class="ap-card pad">
-      <div style="display:flex;gap:12px;align-items:flex-start">
-        <span class="tile-ic" style="${tile("violet")};width:36px;height:36px;border-radius:10px">${svg("scanText")}</span>
-        <div><div style="font-weight:700">Turn a syllabus into deadlines</div>
-        <div class="ap-hint" style="padding:0;margin-top:2px">Paste the schedule part of a syllabus or drop in its PDF. You'll check everything before it's added. Nothing leaves your device.</div></div>
-      </div>
-      <div class="sy-two">
+  $("#sy-main").innerHTML = `<div class="sy-start">
+    <div class="sy-in">
+      <label class="sy-drop" id="sy-drop" for="sy-file">
+        <span class="sy-drop-ic">${svg("fileUp")}</span><b>Drop a PDF or text file here</b><span>or tap to choose one</span>
+        <span id="sy-file-status" class="ap-hint"></span>
+        <input type="file" id="sy-file" accept=".pdf,.txt,.md,text/plain,application/pdf" hidden>
+      </label>
+      <div class="sy-or">or paste</div>
+      <textarea class="sy-paste" id="sy-text" placeholder="Week 1  Jan 11  Introduction&#10;PA1 due Feb 3 at 11:59 PM&#10;Midterm 1: Wed Feb 24 (in class)&#10;Spring Break Mar 15–19, no classes">${esc(state.text)}</textarea>
+      <span class="ap-err" id="sy-err"></span>
+      <button class="ak-solid" id="sy-scan">${svg("scanText")}Scan</button>
+    </div>
+    <aside class="sy-side">
+      <section class="ak-card">
+        ${kLabel("Which class")}
         <label class="sy-field">Course<input class="field" id="sy-course" list="sy-courses" placeholder="CS 25100" value="${esc(state.course)}"></label>
         <label class="sy-field">First day of classes<input class="field" type="date" id="sy-start" value="${state.semStart ? ymd(state.semStart) : ""}"></label>
-      </div>
-      <div class="ap-hint" style="padding:0">The first day is only needed for syllabi that say “Week 5” instead of a date.${semester.start ? " Filled in from Schedule." : ""}</div>
-      <datalist id="sy-courses">${names.map(c => `<option value="${esc(c)}">`).join("")}</datalist>
-    </div>
-    <label class="sy-drop" id="sy-drop" for="sy-file">
-      ${svg("fileUp")}<b>Drop a PDF or text file here</b><span>or tap to choose one</span>
-      <span id="sy-file-status" class="ap-hint" style="padding:0"></span>
-      <input type="file" id="sy-file" accept=".pdf,.txt,.md,text/plain,application/pdf" hidden>
-    </label>
-    <div class="sy-or">or paste</div>
-    <textarea class="sy-paste" id="sy-text" placeholder="Week 1  Jan 11  Introduction&#10;PA1 due Feb 3 at 11:59 PM&#10;Midterm 1: Wed Feb 24 (in class)&#10;Spring Break Mar 15–19, no classes">${esc(state.text)}</textarea>
-    <span class="ap-err" id="sy-err"></span>
-    <button class="pill-btn" id="sy-scan" style="align-self:flex-start;padding:11px 18px;font-size:15px">Scan</button>`;
+        <span class="ap-hint">The first day is only needed for syllabi that say “Week 5” instead of a date.${semester.start ? " Filled in from Schedule." : ""}</span>
+        <datalist id="sy-courses">${names.map(c => `<option value="${esc(c)}">`).join("")}</datalist>
+      </section>
+      <section class="ak-card">
+        ${kLabel("What it looks for")}
+        <div class="sy-finds">
+          <span><i class="dl"></i><b>Deadlines</b>go to Deadlines, projects show up in Milestones</span>
+          <span><i class="nc"></i><b>No-class days</b>go to Schedule as breaks</span>
+          <span><i class="gw"></i><b>Grading weights</b>go to Grades</span>
+        </div>
+        <span class="sy-dev">${svg("cloudOff")}You check everything first. Nothing leaves your device.</span>
+      </section>
+    </aside>
+  </div>`;
 
   const drop = $("#sy-drop"), fileIn = $("#sy-file");
   ["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
@@ -68,11 +91,14 @@ async function readFile(file) {
     if (/\.pdf$/i.test(file.name) || file.type === "application/pdf") {
       status.textContent = `Reading ${file.name}…`;
       const { pdfToText } = await import("./pdftext.js");
-      const text = await pdfToText(file, (p, n) => { status.textContent = `Reading ${file.name}… page ${p} of ${n}`; });
+      let pages = 0;
+      const text = await pdfToText(file, (p, n) => { pages = n; status.textContent = `Reading ${file.name}… page ${p} of ${n}`; });
       if (!text.trim()) { err.textContent = "That PDF has no readable text. It might be a scan or photo. Copy the dates by hand, or paste them from the course website."; status.textContent = ""; return; }
       $("#sy-text").value = text;
+      state.pages = pages;
     } else {
       $("#sy-text").value = await file.text();
+      state.pages = 0;
     }
     state.fileName = file.name;
     status.textContent = `Loaded ${file.name}. Check the text below, then tap Scan.`;
@@ -85,7 +111,9 @@ async function readFile(file) {
 
 async function scan() {
   state.course = $("#sy-course").value.trim();
-  state.text = $("#sy-text").value;
+  const text = $("#sy-text").value;
+  if (text !== state.text && !state.fileName) state.pages = 0;
+  state.text = text;
   const sd = $("#sy-start").value; state.semStart = sd ? +new Date(sd + "T00:00") : null;
   const err = $("#sy-err"); err.textContent = "";
   if (!state.text.trim()) { err.textContent = "Paste the syllabus text or drop in a file first."; return; }
@@ -95,7 +123,7 @@ async function scan() {
   const r = scanSyllabus(state.text, { now: Date.now(), semesterStart: state.semStart, meetings });
   if (!r.items.length && !r.breaks.length && !r.weights.length) {
     err.textContent = /week\s*\d/i.test(state.text) && !state.semStart
-      ? "Nothing with a date found. This syllabus uses week numbers, so add the first day of classes above and scan again."
+      ? "Nothing with a date found. This syllabus uses week numbers, so add the first day of classes and scan again."
       : "Nothing with a date found. Paste the part of the syllabus with the schedule or due dates.";
     return;
   }
@@ -107,73 +135,136 @@ async function scan() {
   }
   for (const b of r.breaks) b.on = true;
   state.result = r;
+  state.sel = Math.max(0, r.items.findIndex(i => i.on && !i.timeKnown));
+  if (!r.items[state.sel] || (r.items[state.sel].on && r.items[state.sel].timeKnown)) state.sel = r.items.findIndex(i => !i.timeKnown || i.fromWeek);
+  if (state.sel < 0) state.sel = 0;
   renderReview(course);
 }
 
 /* ---------- step 2: review ---------- */
+/** The text it read, each line marked by what it became. */
+function scannedText() {
+  const r = state.result;
+  const raw = String(state.text || "").replace(/\r/g, "").split("\n").map(l => l.trim());
+  const kindOf = l => {
+    if (!l) return null;
+    const its = r.items.map((it, i) => ({ it, i })).filter(({ it }) => l.includes(it.line));
+    if (its.length) return { k: its.some(x => x.it.on) ? "dl" : "off", i: its[0].i };
+    const bs = r.breaks.filter(b => l.includes(b.line));
+    if (bs.length) return { k: bs.some(b => b.on) ? "nc" : "off" };
+    if (r.weights.some(w => w.line && l.includes(w.line))) return { k: "gw" };
+    if (l.length <= 40 && /[A-Z]/.test(l) && l === l.toUpperCase() && !/\d{1,2}[/:]/.test(l)) return { k: "h" };
+    return { k: "" };
+  };
+  const rows = raw.map(l => ({ l, m: kindOf(l) }));
+  // long syllabi: keep the lines it used, the headings, and a line of context around them
+  let keep = rows.map(() => true);
+  if (rows.length > 90) {
+    keep = rows.map((x, i) => !!x.m && (x.m.k && x.m.k !== "" || [i - 1, i + 1].some(j => rows[j] && rows[j].m && rows[j].m.k && rows[j].m.k !== "h")));
+  }
+  let out = "", gap = false;
+  rows.forEach((x, i) => {
+    if (!keep[i]) { gap = true; return; }
+    if (gap && out) out += `<span class="sy-ln gap">⋯</span>`; gap = false;
+    if (!x.m) { out += `<span class="sy-ln sp"></span>`; return; }
+    const tag = x.m.i != null ? `button type="button" data-line="${x.m.i}"` : "span";
+    out += `<${tag} class="sy-ln ${x.m.k}">${esc(x.l)}</${tag.split(" ")[0]}>`;
+  });
+  return out.replace(/(<span class="sy-ln sp"><\/span>)+/g, `<span class="sy-ln sp"></span>`);
+}
+
+const TIME_GUESS = it => it.type === "exam" || it.type === "quiz" ? "class time, or 9:00 AM" : "11:59 PM";
+function whyNote(it) {
+  if (!it) return "";
+  const bits = [];
+  if (it.dup) bits.push("It's already in Deadlines, so it's left unticked.");
+  if (it.tentative) bits.push("The syllabus says the date isn't final, so it's left unticked.");
+  if (it.fromWeek) bits.push("The date comes from the week number and your first day of classes.");
+  if (!it.timeKnown && !it.tentative) bits.push(`No time given, so it guessed ${clock(it.due)}.`);
+  return `Read from <q>${esc(it.line)}</q>. ${bits.join(" ")}`;
+}
+
 function itemRow(it, i) {
   const flags = [
     it.tentative ? `<span class="sy-flag warn">Date not final</span>` : !it.timeKnown ? `<span class="sy-flag warn">Check the time</span>` : "",
     it.fromWeek ? `<span class="sy-flag warn">From week number</span>` : "",
     it.dup ? `<span class="sy-flag dup">Already in Deadlines</span>` : "",
   ].join("");
-  return `<div class="sy-item ${it.on ? "" : "off"}" data-i="${i}">
-    <input type="checkbox" data-f="on" ${it.on ? "checked" : ""} aria-label="Import ${esc(it.title)}">
-    <div class="sy-fields">
-      <div class="sy-row1"><input class="field" type="text" data-f="title" value="${esc(it.title)}" aria-label="Title"></div>
-      <div class="sy-row2">
-        <select class="field" data-f="type" aria-label="Type">${Object.entries(TYPE_LABELS).map(([k, v]) => `<option value="${k}" ${k === it.type ? "selected" : ""}>${v}</option>`).join("")}</select>
-        <input class="field" type="datetime-local" data-f="due" value="${toLocalInput(it.due)}" aria-label="Due">
-        ${flags}
-      </div>
-      <div class="sy-src" title="${esc(it.line)}">“${esc(it.line)}”</div>
-    </div>
+  return `<div class="sy-item ${it.on ? "" : "off"} ${state.sel === i ? "sel" : ""}" data-i="${i}">
+    <input type="checkbox" class="sy-cb" data-f="on" ${it.on ? "checked" : ""} aria-label="Import ${esc(it.title)}">
+    <span class="sy-tt"><input class="sy-title" type="text" data-f="title" value="${esc(it.title)}" aria-label="Title">${flags ? `<span class="sy-flags">${flags}</span>` : ""}</span>
+    <select class="field sy-type" data-f="type" aria-label="Type">${Object.entries(TYPE_LABELS).map(([k, v]) => `<option value="${k}" ${k === it.type ? "selected" : ""}>${v}</option>`).join("")}</select>
+    <input class="field sy-date" type="date" data-f="date" value="${ymd(it.due)}" aria-label="Day">
+    <input class="field sy-time" type="time" data-f="time" value="${hm(it.due)}" aria-label="Time">
   </div>`;
 }
 
 function renderReview(course) {
+  setStep(2);
   const r = state.result;
   const counts = {}; for (const it of r.items) counts[it.type] = (counts[it.type] || 0) + 1;
-  const courseChip = state.course ? `<span class="chip course" style="background:${course ? (course.color || courseColor(course.code)) : courseColor(state.course)}">${esc(state.course)}</span>` : "";
-  $("#sy-main").innerHTML = `
-    <div class="ap-sec"><h3>Found${courseChip ? " for " : ""}${courseChip}</h3>
-      <div class="sy-sum">${Object.entries(counts).map(([k, n]) => `<span class="chip">${n} ${TYPE_LABELS[k] || k}${n === 1 ? "" : "s"}</span>`).join("")}${r.breaks.length ? `<span class="chip">${r.breaks.length} no-class</span>` : ""}</div>
-      <p class="ap-hint">Untick anything you don't want, and fix titles or times. Times marked “Check the time” are guesses: class time for exams and quizzes, otherwise 11:59 PM.</p>
+  const col = state.course ? (course ? (course.color || courseColor(course.code)) : courseColor(state.course)) : "";
+  const maxW = Math.max(...r.weights.map(w => w.pct), 1);
+  const lines = state.text.split("\n").length;
+  $("#sy-main").innerHTML = `<div class="sy-cols">
+    <section class="ak-card sy-textcol">
+      <div class="sy-file"><span class="sy-file-ic">${svg(state.fileName ? "file" : "fileText")}</span>
+        <span class="grow"><b>${esc(state.fileName || "Pasted text")}</b><span>${state.pages ? `${state.pages} page${state.pages === 1 ? "" : "s"} · ` : ""}${lines > 90 ? "showing the parts it read" : `${lines} line${lines === 1 ? "" : "s"}`}</span></span>
+        ${state.course ? `<span class="ak-chip sm"><i class="sy-cdot" style="background:${col}"></i>${esc(state.course)}</span>` : ""}</div>
+      <div class="sy-text" id="sy-scanned">${scannedText()}</div>
+      <div class="sy-legend"><span><i class="dl"></i>Deadline</span><span><i class="nc"></i>No class</span><span><i class="gw"></i>Grading</span><span class="off">left out</span></div>
+    </section>
+    <div class="sy-rest">
+      ${r.items.length ? `<section class="ak-card sy-list">
+        ${kLabel(`Deadlines · ${r.items.filter(i => i.on).length} of ${r.items.length} picked`, "going to Deadlines")}
+        <div class="sy-sum">${Object.entries(counts).map(([k, n]) => `<span class="ak-chip sm">${n} ${(TYPE_LABELS[k] || k).toLowerCase()}${n === 1 ? "" : "s"}</span>`).join("")}<span class="ap-hint">Untick anything you don't want, and fix titles or times.</span></div>
+        <div id="sy-items">${r.items.map(itemRow).join("")}</div>
+        <div class="sy-why" id="sy-why">${whyNote(r.items[state.sel])}</div>
+        <span class="sy-fill"></span>
+        ${r.items.some(i => i.type === "project") ? `<span class="ap-hint sy-foot-hint">Projects also show up in Milestones once imported, so you can split them into steps.</span>` : ""}
+      </section>` : ""}
+      <aside class="sy-aside">
+        ${r.breaks.length ? `<section class="ak-card sy-breaks">
+          ${kLabel(`No class · ${r.breaks.length}`, "going to Schedule")}
+          ${r.breaks.map((b, i) => `<label class="sy-brow"><input type="checkbox" class="sy-cb" data-break="${i}" ${b.on ? "checked" : ""}><span class="grow"><b>${esc(b.label)}</b><span>${esc(shortDay(b.from))}${b.to && b.to !== b.from ? ` – ${esc(shortDay(b.to))}` : ""}</span></span></label>`).join("")}
+          <span class="sy-note"><span class="ak-dot">${appIcon("schedule")}</span><span>Reminders and the class widget skip these days.</span></span>
+        </section>` : ""}
+        ${r.weights.length ? `<section class="ak-card sy-grading">
+          ${kLabel(`Grading · ${r.weights.length}`, "going to Grades")}
+          <div class="sy-wbar" role="img" aria-label="${esc(r.weights.map(w => `${w.label} ${w.pct}`).join(", "))}">${r.weights.map(w => `<i style="flex:${w.pct};opacity:${(0.45 + 0.55 * w.pct / maxW).toFixed(2)}"></i>`).join("")}</div>
+          <div class="sy-wrows">${r.weights.map(w => `<span><span>${esc(w.label)}</span><b>${w.pct}%</b></span>`).join("")}</div>
+          <span class="sy-note"><span class="ak-dot">${appIcon("grades")}</span><span>${course ? `Saved on ${esc(course.code)} when you import.` : `Add ${esc(state.course || "this course")} in Schedule to keep these weights.`}</span></span>
+        </section>` : ""}
+      </aside>
     </div>
-    ${r.items.length ? `<section class="ap-sec"><h3>Deadlines<span class="n" id="sy-count"></span></h3><div class="ap-card" id="sy-items">${r.items.map(itemRow).join("")}</div></section>` : ""}
-    ${r.breaks.length ? `<section class="ap-sec"><h3>No class</h3><div class="ap-card">${r.breaks.map((b, i) => `<label class="ap-row"><input type="checkbox" data-break="${i}" ${b.on ? "checked" : ""} style="width:20px;height:20px;accent-color:var(--accent-strong)"><span class="grow"><span class="t">${esc(b.label)}</span><span class="s">${esc(shortDay(b.from))}${b.to && b.to !== b.from ? ` – ${esc(shortDay(b.to))}` : ""}</span></span></label>`).join("")}</div>
-      <p class="ap-hint">These go into Schedule as breaks, so reminders and the class widget know there's no class.</p></section>` : ""}
-    ${r.weights.length ? `<section class="ap-sec"><h3>Grading</h3><div class="ap-card">${r.weights.map(w => `<div class="ap-row"><span class="grow"><span class="t">${esc(w.label)}</span></span><span class="ap-pill">${w.pct}%</span></div>`).join("")}</div>
-      <p class="ap-hint">${course ? `Saved on ${esc(course.code)} when you import, for a grade calculator later.` : `Add ${esc(state.course || "this course")} in Schedule to keep these weights.`}</p></section>` : ""}
-    <div style="height:8px"></div>`;
-  renderFoot(course);
+  </div>`;
+  $("#sy-import").onclick = () => doImport(course);
   updateCount();
 }
 
-function renderFoot(course) {
-  let foot = root.querySelector(".sy-foot");
-  if (!foot) { foot = document.createElement("div"); foot.className = "sy-foot"; root.appendChild(foot); }
-  foot.hidden = false;
-  foot.innerHTML = `<button class="pill-btn secondary" id="sy-back">Start over</button><button class="pill-btn" id="sy-import">Import</button>`;
-  foot.querySelector("#sy-back").onclick = () => { foot.hidden = true; renderStart(); };
-  foot.querySelector("#sy-import").onclick = () => doImport(course);
+function pick(i) {
+  const r = state.result; if (!r || !r.items[i]) return;
+  state.sel = i;
+  root.querySelectorAll(".sy-item").forEach(x => x.classList.toggle("sel", +x.dataset.i === i));
+  const w = $("#sy-why"); if (w) w.innerHTML = whyNote(r.items[i]);
 }
 
 function updateCount() {
   const r = state.result; if (!r) return;
   const n = r.items.filter(i => i.on).length, b = r.breaks.filter(x => x.on).length;
-  const c = $("#sy-count"); if (c) c.textContent = `${n} of ${r.items.length}`;
-  const btn = root.querySelector("#sy-import");
-  if (btn) {
-    const parts = [n ? `${n} deadline${n === 1 ? "" : "s"}` : "", b ? `${b} break${b === 1 ? "" : "s"}` : ""].filter(Boolean);
-    btn.textContent = parts.length ? `Import ${parts.join(" + ")}` : "Nothing selected";
-    btn.disabled = !parts.length && !r.weights.length;
-    if (!parts.length && r.weights.length) btn.textContent = "Save grading weights";
-  }
+  const lab = root.querySelector(".sy-list .ak-label > span"); if (lab) lab.textContent = `Deadlines · ${n} of ${r.items.length} picked`;
+  const btn = $("#sy-import");
+  const parts = [n ? `${n} deadline${n === 1 ? "" : "s"}` : "", b ? `${b} break${b === 1 ? "" : "s"}` : ""].filter(Boolean);
+  const lg = parts.length ? `Import ${parts.join(" + ")}` : r.weights.length ? "Save grading weights" : "Nothing selected";
+  const sm = parts.length ? `Import ${n + b}` : r.weights.length ? "Save weights" : "Nothing";
+  btn.innerHTML = `${svg("check")}<span class="lg">${lg}</span><span class="sm">${sm}</span>`;
+  btn.setAttribute("aria-label", lg);
+  btn.disabled = !parts.length && !r.weights.length;
+  const t = $("#sy-scanned"); if (t) t.innerHTML = scannedText();
 }
 
 async function doImport(course) {
-  const r = state.result, btn = root.querySelector("#sy-import");
+  const r = state.result, btn = $("#sy-import");
   btn.disabled = true; btn.textContent = "Importing…";
   const now = Date.now();
   const picked = r.items.filter(i => i.on && i.title.trim() && i.due);
@@ -193,12 +284,13 @@ async function doImport(course) {
     const raw = await store.get("courses", course.id);
     if (raw) await store.put("courses", course.id, { ...raw, weights: r.weights.map(w => ({ label: w.label, pct: w.pct })), weightsFrom: { by: "syllabus", at: Date.now() } });
   }
-  root.querySelector(".sy-foot").hidden = true;
-  $("#sy-main").innerHTML = `<div class="ap-card sy-done">${svg("circleCheckBig")}
+  setStep(4);
+  const saved = course && r.weights.length;
+  $("#sy-main").innerHTML = `<div class="ak-card sy-done"><span class="ak-dot">${appIcon("deadlines")}</span>
     <b>Imported ${picked.length} deadline${picked.length === 1 ? "" : "s"}${brk.length ? ` and ${brk.length} break${brk.length === 1 ? "" : "s"}` : ""}</b>
-    <span class="ap-hint">They're in Deadline Hub, tagged “Syllabus”, and reminders will pick them up.</span>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center"><a class="pill-btn" href="#deadlines" style="text-decoration:none">Open Deadlines</a><button class="pill-btn secondary" id="sy-another">Scan another</button></div></div>`;
-  $("#sy-another").onclick = () => { state = { course: "", text: "", fileName: "", semStart: state.semStart, result: null }; renderStart(); };
+    <span class="ap-hint">They're in Deadlines, tagged “Syllabus”, and reminders will pick them up.${saved ? ` Grading weights are saved on ${esc(course.code)}.` : ""}</span>
+    <div class="sy-done-acts"><a class="ak-solid" href="#deadlines">Open Deadlines</a>${saved ? `<a class="ak-ghost" href="#grades/${encodeURIComponent(course.id)}">Open Grades</a>` : ""}<button class="ak-ghost" id="sy-another">Scan another</button></div></div>`;
+  $("#sy-another").onclick = () => { state = { course: "", text: "", fileName: "", pages: 0, semStart: state.semStart, result: null, sel: 0 }; renderStart(); };
   ctx0.toast(`Imported ${picked.length} from the syllabus`);
 }
 
@@ -212,32 +304,44 @@ function loadCss() {
 
 async function mount(el, ctx) {
   ctx0 = ctx; root = el; loadCss();
-  el.classList.add("ap");
-  el.innerHTML = `
-    <div class="ap-bar">
-      <button class="ap-home" data-home aria-label="Home">${svg("chevronLeft")}Home</button>
-      <span class="ap-title">Syllabus Scanner</span>
-    </div>
+  kit(el); el.classList.add("sy");
+  el.innerHTML = `${appBar({ id: "syllabus", name: "Syllabus",
+    right: `<span class="sy-device">${svg("cloudOff")}Scanned on this device</span>
+      <button class="ak-ghost" id="sy-over" hidden>${svg("refreshCw")}<span>Start over</span></button>
+      <button class="ak-solid" id="sy-import" hidden>Import</button>` })}
     <div class="ap-scroll"><div class="ap-body" id="sy-main"></div></div>`;
+  el.querySelector(".ak-title").insertAdjacentHTML("afterend", `<span class="sy-vsep"></span><ol class="sy-steps" aria-label="Steps">
+    ${["Add", "Review", "Import"].map((s, i) => `<li class="sy-step"><i>${i + 1}</i><span>${s}</span></li>`).join(`<li class="sy-dash" aria-hidden="true"></li>`)}</ol>`);
+  $("#sy-over").onclick = () => renderStart();
   // edits in the review list
   $("#sy-main").addEventListener("input", e => {
     const row = e.target.closest(".sy-item"), r = state.result; if (!row || !r) return;
     const it = r.items[+row.dataset.i], f = e.target.dataset.f;
     if (f === "title") it.title = e.target.value;
     if (f === "type") it.type = e.target.value;
-    if (f === "due" && e.target.value) { it.due = new Date(e.target.value).getTime(); it.timeKnown = true; }
+    if ((f === "date" || f === "time") && e.target.value) {
+      const d = row.querySelector('[data-f="date"]').value, t = row.querySelector('[data-f="time"]').value || hm(it.due);
+      if (d) { it.due = new Date(`${d}T${t}`).getTime(); if (f === "time") it.timeKnown = true; }
+    }
   });
   $("#sy-main").addEventListener("change", e => {
     const r = state.result; if (!r) return;
     if (e.target.dataset.f === "on") { const row = e.target.closest(".sy-item"); r.items[+row.dataset.i].on = e.target.checked; row.classList.toggle("off", !e.target.checked); updateCount(); }
     if (e.target.dataset.break != null) { r.breaks[+e.target.dataset.break].on = e.target.checked; updateCount(); }
   });
+  $("#sy-main").addEventListener("focusin", e => { const row = e.target.closest(".sy-item"); if (row) pick(+row.dataset.i); });
+  $("#sy-main").addEventListener("click", e => {
+    const row = e.target.closest(".sy-item"); if (row) { pick(+row.dataset.i); return; }
+    const ln = e.target.closest("[data-line]"); if (!ln) return;
+    const i = +ln.dataset.line; pick(i);
+    const it = root.querySelector(`.sy-item[data-i="${i}"]`); if (it) { it.scrollIntoView({ block: "nearest", behavior: "smooth" }); it.querySelector(".sy-title").focus({ preventScroll: true }); }
+  });
   // Enter in a title jumps to the next title
   $("#sy-main").addEventListener("keydown", e => {
     if (e.key !== "Enter" || e.target.dataset.f !== "title") return;
     e.preventDefault();
     const next = e.target.closest(".sy-item").nextElementSibling;
-    if (next) next.querySelector('[data-f="title"]').focus();
+    if (next && next.classList.contains("sy-item")) next.querySelector('[data-f="title"]').focus();
   });
   await renderStart();
 }

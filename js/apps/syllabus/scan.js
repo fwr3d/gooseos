@@ -151,7 +151,7 @@ export function scanSyllabus(text, { now = Date.now(), semesterStart = null, mee
       const pairs = [...line.matchAll(/([A-Za-z][A-Za-z0-9 &/+'’()-]{1,40}?)\s*[:.\-–—]*\s*\(?(\d{1,3}(?:\.\d+)?)\s*%\)?/g)];
       const covered = pairs.reduce((n, p) => n + p[0].length, 0);
       if (pairs.length && covered >= line.replace(/\s+/g, " ").length * 0.6) {
-        for (const p of pairs) if (+p[2] > 0 && +p[2] <= 100) weights.push({ label: p[1].trim(), pct: +p[2] });
+        for (const p of pairs) if (+p[2] > 0 && +p[2] <= 100) weights.push({ label: p[1].trim(), pct: +p[2], line });
         continue;
       }
     }
