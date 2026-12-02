@@ -7,7 +7,9 @@
 //
 // summary() contract, for any app: -> { label, value, sub?, pct? (0-100), tone?: "good"|"warn"|"bad", open? } or null
 import * as store from "../../store.js";
-import { svg, tile } from "../../icons.js";
+import { svg, appIcon } from "../../icons.js";
+import { kit, appBar, label as kLabel } from "../kit.js";
+import { courseColor } from "../deadlines/deadlines.js";
 import apps from "../index.js";
 import * as agenda from "../../agenda.js";
 import { status as classStatus, colorOf, fmtTime, inTime, meetingsOn } from "../schedule/schedule.js";
@@ -75,22 +77,29 @@ function prepFor(items, x, now) {
   return items.filter(i => (i.app === "deadlines" || i.app === "milestones") && i.due && i.due <= x.start && now - i.due <= OLD_LATE && sameCourse(i.course, x.course.code));
 }
 
+/** Time left on the right of a row: orange when late or within a day. */
 function pill(i, now) {
   if (!i.due) return "";
-  if (i.due < now) return `<span class="ap-pill bad">late</span>`;
-  if (i.due - now < 3 * 3600e3) return `<span class="ap-pill warn">${inTime(i.due - now)}</span>`;
-  if (i.due >= addDays(now, 1)) return `<span class="ap-pill">${new Date(i.due).toLocaleDateString(undefined, { weekday: "short" })}</span>`;
-  return `<span class="ap-pill">${timeOnly(i.due)}</span>`;
+  const ms = i.due - now, d = Math.round((dayStart(i.due) - dayStart(now)) / 864e5);
+  if (ms < 0) { const late = now - i.due; return `<span class="td-when late">${late < 864e5 ? inTime(late) : Math.floor(late / 864e5) + "d"} late</span>`; }
+  if (ms < 864e5) return `<span class="td-when soon">in ${ms < 3600e3 ? inTime(ms) : Math.round(ms / 3600e3) + "h"}</span>`;
+  return `<span class="td-when">in ${Math.max(1, d)}d</span>`;
+}
+/** The small course or list chip on a row. */
+function tag(i) {
+  const l = rowLists && i.list && i.list !== "school" && !i.course ? byId(rowLists, i.list) : null;
+  if (i.course) return `<span class="td-tag"><i style="background:${courseColor(i.course)}"></i>${esc(i.course)}</span>`;
+  if (l) return `<span class="td-tag"><i style="background:${esc(l.color || "var(--k-muted)")}"></i>${esc(l.name)}</span>`;
+  return "";
 }
 function kindLabel(i) { return i.kind === "step" ? "Step" : i.kind === "task" ? "To-do" : i.appName === "Deadlines" ? "" : i.appName; }
 
 let rowLists = null;   // set by gather(): lists to name on rows, only when showing All
 function itemRow(i, now) {
-  const ln = rowLists && i.list && i.list !== "school" && !i.course ? byId(rowLists, i.list).name : "";
-  const meta = [i.course || ln, kindLabel(i), !i.due ? "" : i.due < now ? `was due ${dueLabel(i.due)}` : dueLabel(i.due)].filter(Boolean).join(" · ");
-  return `<div class="ap-row" data-key="${esc(i.key)}">
+  const meta = [kindLabel(i), !i.due ? "" : i.due < now ? `was due ${dueLabel(i.due)}` : dueLabel(i.due)].filter(Boolean).map(esc).join(`<span class="td-sep">·</span>`);
+  return `<div class="ap-row td-row ${i.due && i.due < now ? "is-late" : ""}" data-key="${esc(i.key)}">
     <button class="ap-check" data-act="done" aria-label="Mark done">${svg("check")}</button>
-    <button class="grow td-open" data-act="open"><span class="t">${esc(i.title)}</span><span class="s">${esc(meta)}</span></button>
+    <button class="grow td-open" data-act="open"><span class="t">${esc(i.title)}</span><span class="td-meta">${tag(i)}${meta ? `<span>${meta}</span>` : ""}</span></button>
     ${i.attach && i.attach.length ? `<button class="td-att" data-file="${esc(i.attach[0].id)}" title="Open ${esc(i.attach[0].name)}">${svg("paperclip")}<span>${esc(i.attach[0].name)}</span>${i.attach.length > 1 ? `<b>+${i.attach.length - 1}</b>` : ""}</button>` : ""}
     ${pill(i, now)}
   </div>`;
@@ -98,10 +107,10 @@ function itemRow(i, now) {
 
 function classBlock(g) {
   const { cls, now, evening } = g;
-  if (!cls.courses.length) return `<button class="ap-card ap-row" data-go="#schedule"><span class="tile-ic" style="${tile("blue")}">${svg("calendar")}</span><span class="grow"><span class="t">Add your classes</span><span class="s">Then Today shows what's on now and next.</span></span>${svg("chevronRight")}</button>`;
+  if (!cls.courses.length) return `<button class="ak-card ap-row td-setup" data-go="#schedule"><span class="td-ic">${appIcon("schedule")}</span><span class="grow"><span class="t">Add your classes</span><span class="s">Then Today shows what's on now and next.</span></span>${svg("chevronRight")}</button>`;
   const rows = [];
   const prep = x => x && x === g.nextCls && g.prep.length ? `<div class="td-prep"><span class="td-prep-k">Before ${esc(x.course.code)}</span>${g.prep.map(i => itemRow(i, now)).join("")}</div>` : "";
-  const row = (label, x, sub) => `<button class="ap-row" data-class="${esc(x.course.id)}"><span class="sc-dot" style="background:${colorOf(x.course)}"></span><span class="grow"><span class="t">${esc(x.course.code)} <span class="td-kind">${esc(label)}</span></span><span class="s">${esc(sub)}</span></span></button>`;
+  const row = (label, x, sub) => `<button class="ap-row td-cls" data-class="${esc(x.course.id)}"><span class="td-bar" style="background:${colorOf(x.course)}"></span><span class="grow"><span class="t">${esc(x.course.code)} <span class="td-kind">${esc(label)}</span></span><span class="s">${esc(sub)}</span></span>${label === "now" ? `<span class="ak-chip blue">Live</span>` : ""}</button>`;
   if (evening) {
     if (g.tomorrowClasses.length) {
       const f = g.tomorrowClasses[0];
@@ -115,15 +124,15 @@ function classBlock(g) {
     if (left > 0) rows.push(`<div class="ap-row"><span class="grow"><span class="s">+ ${left} more class${left === 1 ? "" : "es"} later today</span></span></div>`);
     if (!cls.now && !cls.next) rows.push(`<div class="ap-row"><span class="grow"><span class="t">${cls.off.off ? esc(cls.off.label) : cls.today.length ? "Done with classes for today" : "No classes today"}</span>${cls.nextDay ? `<span class="s">Next: ${esc(cls.nextDay.course.code)} ${cls.nextDay.inDays === 1 ? "tomorrow" : new Date(cls.nextDay.start).toLocaleDateString(undefined, { weekday: "long" })} at ${fmtTime(cls.nextDay.meeting.start)}</span>` : ""}</span></div>`, prep(cls.nextDay));
   }
-  return `<div class="ap-card">${rows.join("")}</div>`;
+  return `<section class="ak-card td-classes">${kLabel(evening ? "Tomorrow's classes" : "Classes", "from Schedule")}${rows.join("")}</section>`;
 }
 
 function sumCard(s) {
   const tone = s.tone ? ` ${s.tone}` : "";
-  return `<button class="ap-card td-sum${tone}" data-go="${esc(s.open)}">
-    <span class="td-sum-k"><span class="tile-ic" style="${tile(s.app.tint)}">${svg(s.app.icon)}</span>${esc(s.label)}</span>
+  const ring = typeof s.pct === "number" ? Math.max(0, Math.min(100, s.pct)) / 100 : null;
+  return `<button class="td-sum${tone}" data-go="${esc(s.open)}">
+    <span class="td-sum-k"><span class="td-ic">${appIcon(s.app.id, { ring })}</span>${esc(s.label)}</span>
     <span class="td-sum-v">${esc(s.value)}</span>
-    ${typeof s.pct === "number" ? `<span class="ap-bar-meter"><i style="width:${Math.max(0, Math.min(100, s.pct))}%"></i></span>` : ""}
     ${s.sub ? `<span class="td-sum-s">${esc(s.sub)}</span>` : ""}
   </button>`;
 }
@@ -141,45 +150,51 @@ async function renderNow() {
   const focusTitle = evening ? "Due tomorrow" : "Due today";
   const parts = [];
 
-  parts.push(`<header class="td-head"><div><div class="td-eyebrow">${evening ? "Tonight, getting ready for" : "Today"}</div><h1>${esc(dateText)}</h1></div>
+  const st = $("#td-status");
+  if (st) st.hidden = false;
+  if (st) st.textContent = evening ? `${timeOnly(now)} · Tomorrow view` : `${timeOnly(now)} · Tomorrow view at 8 PM`;
+  const sec = (name, n, body, cls = "") => `<section class="td-sec ${cls}" aria-label="${esc(name)}">${kLabel(name, n)}${body}</section>`;
+
+  parts.push(`<header class="td-head"><div><div class="td-eyebrow">${evening ? "Tonight, getting ready for" : "Today"}</div><h2>${esc(dateText)}</h2></div>
     <button class="pill-btn" id="td-add">${svg("plus")} Quick add</button></header>`);
   parts.push(`<div class="td-lists" role="group" aria-label="Show list">${[{ id: "all", name: "All" }, ...g.lists].map(l =>
     `<button data-list="${esc(l.id)}" aria-pressed="${g.pick === l.id}">${l.color ? `<i style="background:${esc(l.color)}"></i>` : ""}${esc(l.name)}</button>`).join("")}</div>`);
 
-  if (g.missedList.length) parts.push(`<button class="ap-card ap-row td-missed" data-go="#reminders"><span class="tile-ic" style="${tile("warm")}">${svg("bell")}</span><span class="grow"><span class="t">${g.missedList.length} reminder${g.missedList.length === 1 ? "" : "s"} came due while GooseOS was closed</span><span class="s">${esc(g.missedList.slice(0, 3).map(m => m.title).join(" · "))}</span></span>${svg("chevronRight")}</button>`);
+  if (g.missedList.length) parts.push(`<button class="ak-card td-banner" data-go="#reminders"><span class="td-ic big">${appIcon("reminders")}</span><span class="grow"><span class="t">${g.missedList.length} reminder${g.missedList.length === 1 ? "" : "s"} came due while GooseOS was closed</span><span class="s">${esc(g.missedList.slice(0, 3).map(m => m.title).join(" · "))}</span></span>${svg("chevronRight")}</button>`);
 
   const rs = g.reset;
-  if (rs.nudge) parts.push(`<button class="ap-card ap-row" data-go="#reset"><span class="tile-ic" style="${tile("green")}">${svg("listChecks")}</span><span class="grow"><span class="t">Plan next week</span><span class="s">Five minutes: what's due, what's behind, your top 3.</span></span>${svg("chevronRight")}</button>`);
-  if (rs.note) parts.push(`<div class="ap-card pad td-note"><span class="td-eyebrow">From Sunday you</span><span>${esc(rs.note)}</span></div>`);
-  if (rs.pins.length) parts.push(`<section class="ap-sec"><h3>Must do this week<span class="n">${rs.pins.filter(p => p.done).length}/${rs.pins.length}</span></h3><div class="ap-card">${rs.pins.map(p => `<div class="ap-row ${p.done ? "done" : ""}">
+  if (rs.nudge) parts.push(`<button class="ak-card td-banner" data-go="#reset"><span class="td-ic big">${appIcon("reset")}</span><span class="grow"><span class="t">Plan next week</span><span class="s">Five minutes: what's due, what's behind, your top 3.</span></span>${svg("chevronRight")}</button>`);
+  const note = rs.note ? `<section class="ak-card td-note">${kLabel("From Sunday you")}<span>${esc(rs.note)}</span></section>` : "";
+  const pins = rs.pins.length ? `<section class="ak-card td-pins">${kLabel("Must do this week", `${rs.pins.filter(p => p.done).length}/${rs.pins.length}`)}${rs.pins.map(p => `<div class="td-pin ${p.done ? "done" : ""}">
       <button class="ap-check" data-act="pin" data-week="${rs.week}" data-pin="${esc(p.id)}" aria-label="${p.done ? "Done" : "Mark done"}">${svg("check")}</button>
-      <button class="grow td-open" data-go="${esc(p.open)}"><span class="t">${esc(p.title)}</span>${p.sub ? `<span class="s">${esc(p.sub)}</span>` : ""}</button></div>`).join("")}</div></section>`);
+      <button class="grow td-open" data-go="${esc(p.open)}"><span class="t">${esc(p.title)}</span>${p.sub ? `<span class="s">${esc(p.sub)}</span>` : ""}</button></div>`).join("")}</section>` : "";
+  if (note || pins) parts.push(`<div class="td-pair">${note}${pins}</div>`);
 
   const nOld = g.oldLate.length;
-  if (g.late.length || nOld) parts.push(`<section class="ap-sec bad"><h3>Overdue<span class="n">${g.late.length + nOld}</span></h3><div class="ap-card">${g.late.map(i => itemRow(i, now)).join("")}
+  if (g.late.length || nOld) parts.push(sec("Overdue", g.late.length + nOld, `<div class="td-list">${g.late.map(i => itemRow(i, now)).join("")}
     ${nOld ? `<div class="ap-row td-old"><span class="grow"><span class="t">${nOld} older item${nOld === 1 ? "" : "s"}</span><span class="s">More than 3 days late. Probably done already?</span></span>
-      <button class="pill-btn secondary" data-act="old-show">${showOld ? "Hide" : "Show"}</button><button class="pill-btn secondary" data-act="old-done">Mark all done</button></div>
-      ${showOld ? g.oldLate.map(i => itemRow(i, now)).join("") : ""}` : ""}</div></section>`);
+      <button class="ak-ghost" data-act="old-show">${showOld ? "Hide" : "Show"}</button><button class="ak-ghost" data-act="old-done">Mark all done</button></div>
+      ${showOld ? g.oldLate.map(i => itemRow(i, now)).join("") : ""}` : ""}</div>`, "late"));
 
-  const heavy = g.workMin > HEAVY_MIN ? `<span class="ap-pill warn">about ${Math.round(g.workMin / 60)}h of planned work</span>` : "";
-  parts.push(`<section class="ap-sec"><h3>${focusTitle}<span class="n">${g.focusList.length}</span>${heavy}</h3>${g.focusList.length
-    ? `<div class="ap-card">${g.focusList.map(i => itemRow(i, now)).join("")}</div>`
-    : `<div class="ap-card"><div class="ap-empty"><b>Nothing due ${evening ? "tomorrow" : "today"}</b>${g.soon.length ? `Next up: ${esc(g.soon[0].title)}, ${esc(dueLabel(g.soon[0].due))}.` : "Enjoy it."}</div></div>`}</section>`);
+  const planned = g.workMin ? ` · about ${g.workMin >= 60 ? `${Math.floor(g.workMin / 60)}h${g.workMin % 60 ? ` ${g.workMin % 60}m` : ""}` : `${g.workMin} min`} planned` : "";
+  parts.push(sec(focusTitle, `${g.focusList.length}${planned}`, `${g.workMin > HEAVY_MIN ? `<span class="ak-chip orange td-heavy">about ${Math.round(g.workMin / 60)}h of planned work. That's a lot for one day.</span>` : ""}${g.focusList.length
+    ? `<div class="td-list">${g.focusList.map(i => itemRow(i, now)).join("")}</div>`
+    : `<div class="td-list"><div class="ap-empty"><b>Nothing due ${evening ? "tomorrow" : "today"}</b>${g.soon.length ? `Next up: ${esc(g.soon[0].title)}, ${esc(dueLabel(g.soon[0].due))}.` : "Enjoy it."}</div></div>`}`));
 
   if (g.anytime.length) {
     const list = showAllAnytime ? g.anytime : g.anytime.slice(0, ANYTIME_MAX);
-    parts.push(`<section class="ap-sec"><h3>Anytime<span class="n">${g.anytime.length}</span></h3><div class="ap-card">${list.map(i => itemRow(i, now)).join("")}
-      ${g.anytime.length > ANYTIME_MAX ? `<button class="ap-row td-more" data-act="anytime-more"><span class="grow"><span class="s">${showAllAnytime ? "Show fewer" : `Show all ${g.anytime.length}`}</span></span></button>` : ""}</div></section>`);
+    parts.push(sec("Anytime", g.anytime.length, `<div class="td-list">${list.map(i => itemRow(i, now)).join("")}
+      ${g.anytime.length > ANYTIME_MAX ? `<button class="ap-row td-more" data-act="anytime-more"><span class="grow"><span class="s">${showAllAnytime ? "Show fewer" : `Show all ${g.anytime.length}`}</span></span></button>` : ""}</div>`));
   }
 
-  parts.push(`<div class="td-cols">${g.showClasses ? `<section class="ap-sec"><h3>${evening ? "Tomorrow's classes" : "Classes"}</h3>${classBlock(g)}</section>` : ""}
-    ${g.sums.length ? `<section class="ap-sec"><h3>At a glance</h3><div class="td-sums">${g.sums.map(sumCard).join("")}</div></section>` : ""}</div>`);
+  if (g.soon.length) parts.push(sec("Coming up", g.soon.length, `<div class="td-list">${g.soon.map(i => itemRow(i, now)).join("")}</div>`));
 
-  if (g.soon.length) parts.push(`<section class="ap-sec"><h3>Coming up<span class="n">${g.soon.length}</span></h3><div class="ap-card">${g.soon.map(i => itemRow(i, now)).join("")}</div></section>`);
+  const side = `${g.showClasses ? classBlock(g) : ""}
+    ${g.sums.length ? `<section class="td-glance">${kLabel("At a glance")}<div class="td-sums">${g.sums.map(sumCard).join("")}</div></section>` : ""}`;
 
   // the minute timer redraws Today: keep a half-typed class note
   const qn = $(".td-qn input"), draft = qn ? qn.value : "", typing = qn && document.activeElement === qn;
-  $("#td-body").innerHTML = parts.join("");
+  $("#td-body").innerHTML = `<div class="td-cols2"><div class="td-main">${parts.join("")}</div><aside class="td-side">${side}</aside></div>`;
   const qn2 = $(".td-qn input");
   if (qn2) { qn2.value = draft; if (typing) qn2.focus(); wireNoteBox(qn2.form, { toast: ctx0.toast }); }
   $("#td-add").onclick = async () => { const cap = await import("../../capture.js"); cap.open(); };
@@ -194,8 +209,8 @@ function loadCss() {
 
 async function mount(el, ctx) {
   ctx0 = ctx; root = el; loadCss();
-  el.classList.add("ap");
-  el.innerHTML = `<div class="ap-bar"><button class="ap-home" data-home aria-label="Home">${svg("chevronLeft")}Home</button><span class="ap-title">Today</span></div>
+  kit(el); el.classList.add("td");
+  el.innerHTML = `${appBar({ id: "today", name: "Today", statusId: "td-status" })}
     <div class="ap-scroll"><div class="ap-body" id="td-body"></div></div>`;
   el.addEventListener("click", async e => {
     const fb = e.target.closest("[data-file]");
@@ -216,7 +231,7 @@ async function mount(el, ctx) {
       showOld = false; ctx0.toast(`Marked ${g.oldLate.length} done.`); render(); return;
     }
     if (b.dataset.act === "pin") {
-      if (b.closest(".ap-row").classList.contains("done")) return;
+      if (b.closest(".td-pin").classList.contains("done")) return;
       await togglePin(+b.dataset.week, b.dataset.pin); ctx0.toast("Must-do done."); render(); return;
     }
     const key = b.closest("[data-key]").dataset.key;
