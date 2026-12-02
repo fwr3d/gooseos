@@ -73,6 +73,8 @@ const FILES = [
   "js/apps/today/today.js",
   "js/apps/today/today.css",
   "js/apps/index.js",
+  "js/apps/kit.js",
+  "js/apps/kit.css",
   "js/apps/whiteboard/whiteboard.js",
   "js/apps/whiteboard/whiteboard.css",
   "icons/favicon-64.png",
