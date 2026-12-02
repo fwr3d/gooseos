@@ -399,3 +399,131 @@ button.ms-tag{border:0;cursor:pointer}
 .pr-acts{display:flex;gap:8px;flex-wrap:wrap}
 .pr-acts .pill-btn{display:inline-flex;align-items:center;gap:6px;text-decoration:none}
 .pr-acts .ic{width:15px;height:15px}
+
+/* ===== light restyle: list on the left, the plan in the middle, the workspace on the right ===== */
+.ms-shell{max-width:1440px;margin:0 auto;display:flex;gap:20px;align-items:flex-start;
+  padding:4px max(28px,env(safe-area-inset-right,0px)) calc(40px + env(safe-area-inset-bottom,0px)) max(28px,env(safe-area-inset-left,0px))}
+.ms-side{width:300px;flex:none;display:flex;flex-direction:column;gap:10px;position:sticky;top:4px}
+.ms-mainc{flex:1;min-width:0;display:flex;flex-direction:column;gap:14px}
+.ms .ms-newbtn{height:44px;width:100%}
+.ms-slab{margin:8px 4px 0}
+.ms .ms-card{display:flex;flex-direction:column;gap:8px;padding:14px 16px;border-radius:18px;border:1px solid var(--line);background:var(--panel);text-align:left;color:var(--ink);width:100%}
+.ms .ms-card + .ms-card{border-top:1px solid var(--line)}
+.ms .ms-card:hover{background:var(--panel);border-color:var(--line-strong)}
+.ms .ms-card.on{border:1.5px solid var(--ink);padding:13.5px 15.5px}
+.ms .ms-top .t{font-size:15.5px;font-weight:500;letter-spacing:-.01em}
+.ms .ms-sub{font-size:12.5px;color:var(--muted);gap:8px;flex-wrap:nowrap;white-space:nowrap;overflow:hidden}
+.ms-ctag{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 9px;border-radius:99px;background:var(--k-chip);font:500 12px var(--k-sans);color:var(--ink);flex:none}
+.ms-ctag i{width:7px;height:7px;border-radius:50%}
+.ms .ms-next{font-size:13px;color:var(--muted);gap:6px}
+.ms .ms-next b{color:var(--ink);font-weight:500}
+.ms-nd{color:var(--faint);white-space:nowrap;flex:none}
+.ms-nd.late{color:var(--k-orange-fg)}
+.ms .ms-bar{flex:1;height:6px;border-radius:99px;background:var(--k-chip);overflow:hidden}
+.ms .ms-bar i{display:block;height:100%;border-radius:99px;background:var(--k-purple)}
+.ms .ms-meter span{font:500 12px var(--k-sans);color:var(--muted)}
+.ms .ms-fin{flex-direction:row;align-items:center;gap:10px;padding:12px 16px;background:var(--surface-2);font:500 14px var(--k-sans);color:var(--muted)}
+.ms .ms-fin .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ms-fdot{width:22px;height:22px;border-radius:50%;background:var(--k-green);color:#fff;display:grid;place-items:center;flex:none}
+.ms-fdot .ic{width:13px;height:13px;stroke-width:2.5}
+.ms-fn{font-weight:400;font-size:12.5px;color:var(--faint)}
+/* phones: the list or the plan, one at a time */
+@media (max-width:899px){
+  .ms-shell{flex-direction:column;align-items:stretch;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+  .ms-side{width:auto;position:static}
+  .ms.ms-on .ms-side{display:none}
+  .ms:not(.ms-on):not(.ms-empty) .ms-mainc{display:none}
+}
+@media (min-width:900px){
+  .ms #ms-back{display:none!important}
+  .ms .ak-bar [data-home][hidden]{display:inline-flex!important}
+}
+
+/* the plan */
+.ms .ms-page{background:none;border:0;border-radius:0;padding:0;gap:14px}
+.ms .ms-cols{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px;align-items:start}
+.ms .ms-left{gap:14px}
+@media (max-width:1240px){.ms .ms-cols{grid-template-columns:minmax(0,1fr)}.ms .ms-ws{position:static}}
+.ms .ms-head{padding:20px 22px;gap:16px}
+.ms .ms-meta{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);flex-wrap:wrap}
+.ms.ak .ms-head h1{font:500 34px/1.1 var(--k-sans);letter-spacing:-.04em;margin-top:6px}
+.ms .ms-ob{height:36px;padding:0 14px;border-radius:99px;border:1px solid var(--line-strong);background:var(--panel);font:500 13px var(--k-sans)}
+.ms .ms-ob.icon{width:36px;padding:0}
+.ms .ms-ob.sm{height:32px;padding:0 12px}
+.ms .ms-ob:hover{background:var(--surface-2)}
+.ms .ms-menu{border-radius:18px;padding:6px;background:var(--panel);box-shadow:var(--k-shadow)}
+.ms .ms-menu button{height:40px;border-radius:12px;font-size:14px}
+.ms .ms-head .ms-meter{gap:16px}
+.ms .ms-head .ms-meter .ms-mt{font:400 13px var(--k-sans);color:var(--muted);white-space:nowrap}
+@media (max-width:640px){.ms .ms-head .ms-meter{flex-wrap:wrap;gap:8px 12px}.ms .ms-head .ms-meter .ms-mt{flex:1 1 100%}.ms.ak .ms-head h1{font-size:28px}}
+.ms .ms-banner{border-radius:18px;background:var(--surface-2);padding:12px 14px}
+.ms .ms-need{border-radius:18px;background:var(--panel);padding:12px 16px}
+.ms .ms-list{background:var(--panel);border:1px solid var(--line);border-radius:18px}
+.ms .ms-step{gap:14px;padding:13px 16px;font-size:15px}
+.ms .ms-ttl{font:500 15px var(--k-sans);letter-spacing:-.01em}
+.ms .ms-when{font-size:12.5px;color:var(--muted);margin-top:4px}
+.ms .ms-when.late{color:var(--k-orange-fg)}
+.ms .ms-len{display:inline}
+.ms .ms-chk{width:34px;height:34px;margin:-4px}
+.ms-cb{width:26px;height:26px;border-radius:50%;border:1.5px solid var(--line-strong);background:var(--panel);display:grid;place-items:center;color:#fff}
+.ms-cb .ic{width:14px;height:14px;stroke-width:2.5}
+.ms .ms-chk:hover .ms-cb{border-color:var(--k-purple)}
+.ms .ms-step.done .ms-cb{background:var(--k-purple);border-color:var(--k-purple)}
+.ms .ms-step.done .ms-ttl{color:var(--faint);text-decoration-color:var(--line-strong)}
+.ms .ms-step.sel{background:var(--k-purple-bg);box-shadow:inset 3px 0 0 var(--k-purple)}
+.ms .ms-step.sel .ms-ttl{color:var(--ink);font-weight:500}
+.ms .ms-step.sel .ms-when{color:var(--k-purple-fg)}
+.ms .ms-step.sel .ms-cb{border-color:var(--k-purple)}
+.ms .ms-tool{width:30px;height:30px;border-radius:50%;border:1px solid var(--line-strong);background:var(--panel);color:var(--ink)}
+.ms .ms-tool:hover{background:var(--surface-2)}
+.ms .ms-tools{gap:4px}
+.ms .ms-step.sel .ms-tool:hover{background:var(--surface-2)}
+.ms .ms-tag.blue,.ms .ms-markup{height:28px;padding:0 11px;border-radius:99px;background:var(--k-blue-bg);color:var(--k-blue-fg);font:500 12.5px var(--k-sans);display:inline-flex;align-items:center;gap:6px}
+.ms .ms-addstep{background:var(--surface-2);padding:8px 8px 8px 16px;align-items:center;gap:10px}
+.ms .ms-addstep .ic{color:var(--muted);width:16px;height:16px}
+.ms .ms-addstep input{font-size:14.5px;color:var(--ink)}
+.ms .ms-morerow{padding:12px 16px}
+.ms .ms-step.ask{background:var(--surface-2)}
+
+/* workspace column */
+.ms .ms-ws{gap:14px;position:sticky;top:4px}
+.ms .ws-card{gap:14px}
+.ms .ws-head{flex-wrap:nowrap}
+.ws-seg{display:inline-flex;padding:3px;border-radius:99px;background:var(--k-chip);flex:none}
+.ws-seg button{height:28px;padding:0 12px;border-radius:99px;border:0;background:none;font:500 12.5px var(--k-sans);color:var(--muted)}
+.ws-seg button[aria-selected="true"]{background:var(--panel);color:var(--ink);box-shadow:0 1px 2px rgba(18,18,20,.08)}
+.ws-what{display:flex;flex-direction:column;gap:3px}
+.ws-what b{font:500 17px var(--k-sans);letter-spacing:-.01em}
+.ws-what span{font-size:13px;color:var(--muted)}
+.ms .ws-btns{display:flex;gap:8px}
+.ms .ws-list{border:0;border-radius:0;background:none}
+.ms .ws-list:empty{display:none}
+.ms .ws-row{padding:10px 0;gap:12px}
+.ms .ws-doc,.ms .ws-list>.ws-row{border-top:1px solid var(--line)}
+.ms .ws-ic{width:34px;height:34px;border-radius:10px;background:var(--surface-2);color:var(--muted)}
+.ms .ws-ic.acc{background:var(--k-purple-bg);color:var(--k-purple-fg)}
+.ms .ws-ic .ic{width:16px;height:16px}
+.ms .ws-doc>.ws-row:hover,.ms .ws-docrow>.ws-row:hover{background:none}
+.ms .ws-docrow .ws-practice{margin-right:0}
+.ms .ws-prev{padding:0 0 12px 46px}
+.ms .ws-dropzone{margin:0;border-radius:14px}
+.ms .ws-also{font-size:12.5px;color:var(--muted)}
+.ms .ws-also span{color:var(--k-blue)}
+.ms.ak .ws-prompt{flex-direction:row;flex-wrap:nowrap;align-items:center;gap:12px;padding:14px 16px;background:var(--panel);border:1px solid var(--line)}
+.ms .ws-pic{width:40px;height:40px;border-radius:50%;background:var(--k-purple-bg);color:var(--k-purple-fg)}
+.ms .ws-pic .ic{width:18px;height:18px}
+.ms .ws-prompt .grow b{font:500 14.5px var(--k-sans);color:var(--ink)}
+.ms .ws-prompt .grow span{font-size:12.5px;color:var(--muted)}
+.ms .ws-keep{padding:14px 16px;gap:10px}
+.ws-apps{display:flex;gap:8px;flex-wrap:wrap}
+.ws-apps a{flex:1 1 140px;min-width:0;display:flex;align-items:center;gap:10px;padding:10px;border-radius:16px;background:var(--surface-2);text-decoration:none;color:var(--ink)}
+.ws-apps a:hover{background:var(--k-chip)}
+.ws-app{display:grid;flex:none}
+.ws-app .hi{width:36px;height:36px;margin:0}
+.ws-apps a>span:last-child{display:flex;flex-direction:column;gap:1px;min-width:0}
+.ws-apps b{font:500 13.5px var(--k-sans)}
+.ws-apps em{font:400 11.5px var(--k-sans);font-style:normal;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ms .ms-tpls button{border:0;background:var(--k-chip);border-radius:99px;height:34px;padding:0 14px;font-weight:500;color:var(--ink)}
+.ms .ms-tpls button[aria-pressed="true"]{background:var(--ink);color:var(--panel)}
+.ms .ms-tpls .ms-tpl-new{border:1px dashed var(--line-strong);background:none;color:var(--k-blue)}
+:root .ms.ak .ms-list>:is(.ms-addstep,.ms-morerow){border-top:1px solid var(--line)}
