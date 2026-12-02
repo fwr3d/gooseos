@@ -23,6 +23,8 @@ import { openViewer, viewFile } from "../../viewer.js";
 import { loadTemplates, openCreator, stepsFromPlan } from "./templates.js";
 import { listDocs, saveDoc, removeDoc, moveDocs, copyText, renderMd, openDocEditor, KINDS } from "./workspace.js";
 import { classNotesInto } from "../schedule/class.js";
+import { kit, appBar, linked as linkedCard, label as kLabel } from "../kit.js";
+import { appIcon } from "../../icons.js";
 import { openPractice, marksOf } from "./practice.js";
 import { openPrompts, promptContext, defaultPrompt } from "./prompts.js";
 
@@ -157,29 +159,40 @@ let ctx0, root;
 const $ = s => root.querySelector(s);
 let current = null;   // open milestone id, or null for the list
 
+const courseTag = c => c ? `<span class="ms-ctag"><i style="background:${courseColor(c)}"></i>${esc(c)}</span>` : "";
 function card(m) {
-  const p = progress(m), nx = nextStep(m), late = m.steps.filter(s => !s.done && s.date < Date.now()).length;
-  return `<button class="ms-card" data-id="${m.id}">
-    <div class="ms-top"><span class="t">${esc(m.title)}</span>${m.deadlineDone && p.d < p.n ? `<span class="ap-pill good">Turned in</span>` : late ? `<span class="ap-pill bad">${late} late</span>` : p.d === p.n ? `<span class="ap-pill good">Done</span>` : ""}</div>
-    <div class="ms-sub">${m.course ? `<span class="chip course" style="background:${courseColor(m.course)}">${esc(m.course)}</span>` : ""}<span>${esc(tplLabel(m))}</span><span>·</span><span>Due ${esc(dueLabel(m.due))}</span></div>
-    ${nx ? `<div class="ms-next">${svg("chevronRight")}<span>Next:</span><b>${esc(nx.title)}</b><span class="ap-hint" style="padding:0">${esc(dueLabel(nx.date))}</span></div>` : ""}
-    <div class="ms-meter"><div class="ap-bar-meter"><i style="width:${p.pct}%;background:${p.d === p.n ? "var(--good)" : "var(--accent)"}"></i></div><span>${p.d}/${p.n}</span></div>
+  const p = progress(m), nx = nextStep(m), now = Date.now(), late = m.steps.filter(s => !s.done && s.date < now).length;
+  if (!isOpen(m)) return `<button class="ms-card ms-fin ${m.id === current ? "on" : ""}" data-id="${m.id}"><span class="ms-fdot">${svg("check")}</span><span class="t">${esc(m.title)}</span><span class="ms-fn">${p.d}/${p.n}</span></button>`;
+  return `<button class="ms-card ${m.id === current ? "on" : ""}" data-id="${m.id}">
+    <div class="ms-top"><span class="t">${esc(m.title)}</span>${m.deadlineDone && p.d < p.n ? `<span class="ap-pill good">Turned in</span>` : late ? `<span class="ap-pill bad">${late} late</span>` : ""}</div>
+    <div class="ms-sub">${courseTag(m.course)}<span>${esc(tplLabel(m))} · due ${esc(dayLabel(m.due))}</span></div>
+    ${nx ? `<div class="ms-next">${svg("chevronRight")}<span>Next:</span><b>${esc(nx.title)}</b><span class="ms-nd ${nx.date < now ? "late" : ""}">· ${esc(dueLabel(nx.date))}</span></div>` : ""}
+    <div class="ms-meter"><div class="ms-bar"><i style="width:${p.pct}%"></i></div><span>${p.d}/${p.n}</span></div>
   </button>`;
+}
+const wide = () => matchMedia("(min-width: 900px)").matches;
+function paintSide(all) {
+  const active = all.filter(isOpen), finished = all.filter(m => !isOpen(m)), now = Date.now();
+  const lateSteps = active.reduce((n, m) => n + m.steps.filter(s => !s.done && s.date < now).length, 0);
+  const st = $("#ms-status"); st.hidden = !all.length;
+  st.textContent = `${active.length} in progress${lateSteps ? ` · ${lateSteps} step${lateSteps === 1 ? "" : "s"} late` : ""}`;
+  $("#ms-side").innerHTML = `<button class="ak-solid ms-newbtn" data-act="new">${svg("plus")}New milestone</button>
+    ${active.length ? `<div class="ms-slab">${kLabel("In progress", String(active.length))}</div>${active.map(card).join("")}` : ""}
+    ${finished.length ? `<div class="ms-slab">${kLabel("Finished", String(finished.length))}</div>${finished.map(card).join("")}` : ""}`;
 }
 
 async function renderList() {
   current = null; sel = null; openDoc = null; ws = null; expanded = false; addOpen = false;
-  $("#ms-main").classList.remove("wide");
-  $("#ms-title").textContent = "Milestones";
+  root.classList.remove("ms-on");
   $("#ms-back").hidden = true; root.querySelector("[data-home]").hidden = false;
   const all = (await loadMilestones()).sort((a, b) => a.due - b.due);
   movedToast();
-  const active = all.filter(isOpen), finished = all.filter(m => !isOpen(m));
-  let html = "";
-  if (!all.length) html = `<div class="ap-card"><div class="ap-empty"><b>Break big things into small steps</b>Pick a project, paper, exam or presentation, give it a due date, and GooseOS spaces the steps out for you, skipping Fridays and Saturdays.<div style="margin-top:14px"><button class="pill-btn" data-act="new">New milestone</button></div></div></div>`;
-  if (active.length) html += `<section class="ap-sec"><h3>In progress<span class="n">${active.length}</span></h3><div class="ap-card">${active.map(card).join("")}</div></section>`;
-  if (finished.length) html += `<section class="ap-sec"><h3>Finished<span class="n">${finished.length}</span></h3><div class="ap-card">${finished.map(card).join("")}</div></section>`;
-  $("#ms-main").innerHTML = html;
+  paintSide(all);
+  // a wide screen has room for the plan beside the list, so open the next one
+  const first = all.find(isOpen) || all[0];
+  if (first && wide()) return go(first.id);
+  $("#ms-main").innerHTML = all.length ? "" : `<div class="ap-card"><div class="ap-empty"><b>Break big things into small steps</b>Pick a project, paper, exam or presentation, give it a due date, and GooseOS spaces the steps out for you, skipping Fridays and Saturdays.</div></div>`;
+  root.classList.toggle("ms-empty", !all.length);
 }
 
 async function renderDetail(id) {
@@ -192,8 +205,9 @@ async function renderDetail(id) {
   if (movedOff.length) ctx0.toast(`Moved ${movedOff.length === 1 ? "a step" : `${movedOff.length} steps`} off ${[...new Set(movedOff.map(x => x.label))].join(" and ")}.`);
   if (current !== id) { sel = null; openDoc = null; expanded = false; addOpen = false; }
   current = id;
-  $("#ms-title").textContent = "";
+  root.classList.add("ms-on"); root.classList.remove("ms-empty");
   $("#ms-back").hidden = false; root.querySelector("[data-home]").hidden = true;
+  paintSide((await loadMilestones()).sort((a, b) => a.due - b.due));
   const p = progress(m), now = Date.now();
   const linked = m.deadlineKey ? await store.get("deadlines", m.deadlineKey.replace(/^deadlines:/, "")) : null;
   const att = await files.list({ owner: ownerOf(id) }).catch(() => []);
@@ -203,7 +217,6 @@ async function renderDetail(id) {
   ws = { id, m, att, docs };
   const onStep = sid => att.filter(f => f.owner === ownerOf(id, sid));
   const docsOn = sid => docs.filter(d => d.owner === ownerOf(id, sid));
-  $("#ms-main").classList.add("wide");
   const sorted = [...m.steps].sort((a, b) => a.date - b.date);
   // long plans: show the last two finished steps and the next few, the rest behind "N more steps"
   let shown = sorted;
@@ -223,7 +236,7 @@ async function renderDetail(id) {
     const hasAtt = onStep(s.id).length + docsOn(s.id).length > 0, pdf = onStep(s.id).find(files.isPdf);
     const when = s.done ? "" : `<span class="ms-when${late ? " late" : ""}">${esc(dayLabel(s.date))}<span class="ms-len"> · ${esc(lenLabel(s.estMin || 45))}</span>${late ? " · late" : ""}${s.offBreak ? `<span class="ms-moved"> · moved off ${esc(s.offBreak)}</span>` : s.movedFrom && now - (s.movedAt || 0) < 3 * 864e5 ? `<span class="ms-moved"> · moved from ${esc(shortDay(s.movedFrom))}</span>` : ""}</span>`;
     return `<div class="ms-step ${s.done ? "done" : ""} ${ask ? "ask" : ""} ${isSel ? "sel" : ""}" data-sid="${s.id}">
-      <button class="ms-chk" data-act="toggle" aria-label="${s.done ? "Mark not done" : "Mark done"}">${svg(s.done ? "circleCheck" : "circle")}</button>
+      <button class="ms-chk" data-act="toggle" aria-label="${s.done ? "Mark not done" : "Mark done"}"><span class="ms-cb">${s.done ? svg("check") : ""}</span></button>
       <div class="grow"><span class="ms-ttl">${esc(s.title)}</span>${when}
         ${ask ? `<span class="ms-rate"><span>How did ${esc(s.topic || "it")} go?</span><button class="pill-btn secondary" data-act="rate-good">Got it</button><button class="pill-btn secondary" data-act="rate-shaky">Shaky</button></span>` : ""}</div>
       ${rated}${pdf ? `<button class="ms-tag blue ms-markup" data-act="file" data-fid="${esc(pdf.id)}" title="Write on ${esc(pdf.name)}">${svg("filePen")}Mark up</button>` : hasAtt ? `<span class="ms-hasatt" title="Has notes or files">${svg("paperclip")}</span>` : ""}
@@ -231,12 +244,24 @@ async function renderDetail(id) {
     </div>`;
   };
   const keepTop = $("#ms-main").scrollTop;
+  const leftMin = m.steps.filter(s => !s.done).reduce((n, s) => n + (s.estMin || 45), 0);
+  const dlId = m.deadlineKey ? m.deadlineKey.replace(/^deadlines:/, "") : "";
+  let banner = "";
+  if (linked) {
+    const ms = linked.due ? linked.due - now : null, start = linked.created && linked.due > linked.created ? linked.created : (linked.due || now) - 7 * 864e5;
+    const left = ms === null ? "" : ms < 0 ? "late" : ms < 864e5 ? `in ${Math.max(1, Math.floor(ms / 36e5))}h` : `in ${Math.floor(ms / 864e5)}d`;
+    banner = linkedCard({ app: "deadlines", title: linked.title, href: `#deadlines/${encodeURIComponent(dlId)}`, from: "Deadlines",
+      ring: linked.done ? 1 : linked.due ? Math.max(0, Math.min(1, (now - start) / (linked.due - start))) : null,
+      sub: esc([linked.course, linked.due ? dueLabel(linked.due) : "no due date"].filter(Boolean).join(" · ")),
+      chip: linked.done ? "Done" : left, tone: linked.done ? "green" : "orange",
+      action: linked.done ? "" : `<button class="ak-ghost" data-act="dl-done">${svg("check")}Mark done</button>` });
+  }
   $("#ms-main").innerHTML = `
-    <div class="ms-page">
-    <div class="ms-head">
+    <div class="ms-page ms-cols"><div class="ms-left">
+    <section class="ak-card ms-head">
       <div class="ms-htop">
         <div class="ms-htitle">
-          <div class="ms-meta">${esc([m.course, tplLabel(m), `due ${dayLabel(m.due)}`].filter(Boolean).join(" · "))}${linked ? ` · <a class="ms-dl" href="#deadlines/${esc(m.deadlineKey.replace(/^deadlines:/, ""))}">deadline</a>` : ""}</div>
+          <div class="ms-meta">${courseTag(m.course)}<span>${esc([tplLabel(m), `due ${dayLabel(m.due)}`].join(" · "))}</span></div>
           <h1>${esc(m.title)}</h1>
         </div>
         <div class="ms-actions">
@@ -251,19 +276,18 @@ async function renderDetail(id) {
         </div>
         <span id="ms-del-wrap"></span>
       </div>
-      <div class="ms-meter"><div class="ms-bar"><i style="width:${p.pct}%"></i></div><span>${p.d} of ${p.n} steps</span></div>
-    </div>
+      <div class="ms-meter"><div class="ms-bar"><i style="width:${p.pct}%"></i></div><span class="ms-mn">${p.d}/${p.n}</span><span class="ms-mt">${p.d} of ${p.n} steps${leftMin && p.d < p.n ? ` · about ${fmtDur(leftMin)} left` : ""}</span></div>
+    </section>
+    ${banner}
     ${m.deadlineDone && p.d < p.n ? `<div class="ms-banner"><span class="grow"><b>You checked off the deadline</b><span>The steps left won't remind you anymore.</span></span><button class="ms-ob sm" data-act="finish">Mark all done</button></div>` : ""}
     ${m.template === "exam" ? `<div id="ms-need" hidden></div>` : ""}
-    <div class="ms-cols"><div class="ms-left">
-      <div class="ms-lab">Steps</div>
+      <div class="ms-slab">${kLabel("Steps", "skips Fri and Sat")}</div>
       <div class="ms-list ${addOpen ? "adding" : ""}" id="ms-steps">
         ${shown.map(stepRow).join("")}
         ${hiddenN ? `<button class="ms-morerow" data-act="more-steps">${svg("ellipsis")}${hiddenN} more step${hiddenN === 1 ? "" : "s"}</button>` : expanded && sorted.length > 6 ? `<button class="ms-morerow" data-act="more-steps">${svg("chevronDown", "up")}Show fewer</button>` : ""}
         <form class="ms-addstep" id="ms-addstep" autocomplete="off">${svg("plus")}<input placeholder="Add a step…" aria-label="Add a step"><button class="ms-ob sm" type="submit">Add</button></form>
       </div>
     </div><aside class="ms-ws" id="ms-ws" aria-label="Workspace"></aside></div>
-    </div>
     <div class="ms-drophint" id="ms-drophint" aria-hidden="true"></div>`;
   $("#ms-main").scrollTop = keepTop;
   // keep the keyboard on the "Add a step" box (and don't scroll for it) so adding several steps in a row stays smooth
@@ -355,18 +379,17 @@ function drawWorkspace() {
   const days = Math.max(0, Math.ceil((m.due - Date.now()) / 864e5));
   const promptSub = [m.course, step ? step.topic || step.title : m.title, step && step.rating === "shaky" ? "rated shaky" : "",
     `${m.template === "exam" ? "exam" : "due"} ${days === 0 ? "today" : days === 1 ? "tomorrow" : `in ${days} days`}`].filter(Boolean).join(" · ");
-  box.innerHTML = `
+  const wsSub = step ? [step.done ? "Done" : dayLabel(step.date), lenLabel(step.estMin || 45)].join(" · ") : `${m.steps.length} step${m.steps.length === 1 ? "" : "s"} · due ${dayLabel(m.due)}`;
+  const cs = /^\s*cs\b/i.test(m.course || ""), dlId = m.deadlineKey ? m.deadlineKey.replace(/^deadlines:/, "") : "";
+  box.innerHTML = `<section class="ak-card ws-card">
     <div class="ws-head">
-      <span class="ms-lab">Workspace · ${esc(step ? step.title : `Whole ${whole}`)}</span>
-      <span class="ws-btns">
+      ${kLabel("Workspace")}
+      <span class="ws-seg" role="tablist"><button role="tab" data-act="ws-step" aria-selected="${!!step}">This step</button><button role="tab" data-act="ws-all" aria-selected="${!step}">Whole ${whole}</button></span>
+    </div>
+    <div class="ws-what"><b>${esc(step ? step.title : m.title)}</b><span>${esc(wsSub)}</span></div>
+    <span class="ws-btns">
         <button class="ms-ob sm" data-act="ws-note">${svg("plus")}Note</button>
         <label class="ms-ob sm ws-file" tabindex="0">${svg("paperclip")}File<input type="file" id="ms-fpick" multiple hidden></label></span>
-    </div>
-    <div class="ws-prompt">
-      <span class="ws-pic">${svg("sparkles")}</span>
-      <span class="grow"><b>Prompts for Claude</b><span>${esc(promptSub)}</span></span>
-      <button class="ms-ob sm ws-copy" data-act="ws-copy">${svg("sparkles")}Prompts</button>
-    </div>
     ${qRev ? `<div class="ws-doc ws-qrev" data-did="${esc(qRev.id)}"><div class="ws-docrow"><span class="ws-row"><span class="ws-ic">${svg("circleHelp")}</span>
       <span class="grow"><span class="t">${esc(qRev.title)}</span><span class="s">${esc(`${(step.keys || []).length} marked shaky`)}</span></span></span>
       <button class="ms-ob sm ws-practice" data-act="ws-practice-shaky">${svg("play")}Practice these</button></div></div>` : ""}
@@ -374,7 +397,18 @@ function drawWorkspace() {
       ${myDocs.map(docRow).join("")}${myFiles.map(fileRow).join("")}
       ${myDocs.length || myFiles.length ? "" : `<label class="ws-empty ws-dropzone">${svg("upload")}<b>Drop files here</b><span>Or <u>choose files</u>, or paste with Ctrl+V. Whole folders work too.${step ? "" : " A rubric goes on the submit step by itself."}</span><input type="file" class="ws-fpick2" multiple hidden></label>`}
     </div>
-    ${also.length ? `<button class="ws-also" data-act="ws-all">Also on the whole ${whole}: ${esc(also.join(", "))}</button>` : ""}`;
+    ${also.length ? `<button class="ws-also" data-act="ws-all">Also on the whole ${whole}: <span>${esc(also.join(", "))}</span></button>` : ""}
+    </section>
+    <section class="ak-card ws-prompt">
+      <span class="ws-pic">${svg("sparkles")}</span>
+      <span class="grow"><b>Prompts for Claude</b><span>${esc(promptSub)}</span></span>
+      <button class="ms-ob sm ws-copy" data-act="ws-copy">${svg("sparkles")}Prompts</button>
+    </section>
+    <section class="ak-card ws-keep">${kLabel("Keep going in")}<span class="ws-apps">
+      ${cs ? `<a href="#code${dlId ? `/deadline:${encodeURIComponent(dlId)}` : ""}"><span class="ws-app">${appIcon("code")}</span><span><b>Code</b><em>${dlId ? "The program for this" : "Write and run Python"}</em></span></a>` : ""}
+      <a href="#whiteboard"><span class="ws-app">${appIcon("whiteboard")}</span><span><b>Whiteboard</b><em>${esc(m.course ? `${m.course} board` : "Sketch it out")}</em></span></a>
+      ${m.template === "exam" ? "" : `<a href="#pdf"><span class="ws-app">${appIcon("pdf")}</span><span><b>PDF</b><em>Turn it in</em></span></a>`}
+    </span></section>`;
   // notes from class (Today / the class sheet), read only, on the whole exam
   if (!step) classNotesInto(box, m);
 }
@@ -715,14 +749,8 @@ function go(id) {
 
 /* ---------- markup ---------- */
 const MARKUP = () => `
-  <div class="ap-bar">
-    <button class="ap-home" data-home aria-label="Home">${svg("chevronLeft")}Home</button>
-    <button class="ap-home" id="ms-back" hidden>${svg("chevronLeft")}Milestones</button>
-    <span class="ap-title" id="ms-title">Milestones</span>
-    <span class="ap-spacer"></span>
-    <button class="icon-btn" id="ms-new" aria-label="New milestone">${svg("plus")}</button>
-  </div>
-  <div class="ap-scroll"><div class="ap-body" id="ms-main"></div></div>`;
+  ${appBar({ id: "milestones", name: "Milestones", statusId: "ms-status" }).replace('<span class="ak-ic"', `<button class="ap-home ak-back" id="ms-back" hidden>${svg("chevronLeft")}<span>Milestones</span></button><span class="ak-ic"`)}
+  <div class="ap-scroll"><div class="ms-shell"><aside class="ms-side" id="ms-side" aria-label="Your milestones"></aside><div class="ms-mainc" id="ms-main"></div></div></div>`;
 
 let cssLoaded = false;
 function loadCss() {
@@ -733,9 +761,12 @@ function loadCss() {
 
 async function mount(el, ctx) {
   ctx0 = ctx; root = el; loadCss();
-  el.classList.add("ap");
+  kit(el); el.classList.add("ms");
   el.innerHTML = MARKUP();
-  $("#ms-new").onclick = () => openSheet();
+  $("#ms-side").addEventListener("click", e => {
+    if (e.target.closest('[data-act="new"]')) return openSheet();
+    const c = e.target.closest(".ms-card"); if (c) go(c.dataset.id);
+  });
   $("#ms-back").onclick = () => go("");
 
   const closeMenu = () => { const m = root.querySelector(".ms-menu"); if (m && !m.hidden) { m.hidden = true; root.querySelector('[data-act="more"]')?.setAttribute("aria-expanded", "false"); } };
@@ -771,6 +802,12 @@ async function mount(el, ctx) {
       return;
     }
     if (act === "ws-all") { openDoc = null; selectStep(null); return; }
+    if (act === "ws-step") { const nx = sel || nextStep(ws.m)?.id || ws.m.steps[0]?.id; if (nx) selectStep(nx); return; }
+    if (act === "dl-done" && ws && ws.m.deadlineKey) {
+      e.target.closest("button").disabled = true;
+      await (await import("../deadlines/deadlines.js")).complete(ws.m.deadlineKey);
+      ctx0.toast("Deadline marked done"); renderDetail(id); return;
+    }
     if (act === "pick-doc") { openDoc = did; selectStep(sid); return; }
     if (act === "ws-open" && doc) {
       openReader(doc, { onEdit: () => openDocEditor(root, doc, { toast: ctx0.toast, prompt: promptFor(String(doc.owner).split(":")[2] || null), onSave: () => renderDetail(id), onDelete: () => renderDetail(id) }),
