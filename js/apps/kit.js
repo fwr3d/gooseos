@@ -51,3 +51,24 @@ export function linked({ app, title, sub = "", from = "", chip = "", tone = "", 
 
 /** A small caps section label with optional right side text. */
 export const label = (text, right = "") => `<div class="ak-label"><span>${esc(text)}</span>${right ? `<span class="ak-label-r">${right}</span>` : ""}</div>`;
+
+/** A small menu under a button. items: [{ label, icon?, run, danger? }] (falsy items are skipped). */
+export function popMenu(anchor, items) {
+  const host = anchor.closest(".ak") || document.body;
+  host.querySelector(".ak-menu")?.remove();
+  const m = document.createElement("div");
+  m.className = "ak-menu"; m.setAttribute("role", "menu");
+  const list = items.filter(Boolean);
+  m.innerHTML = list.map((it, i) => `<button type="button" role="menuitem" data-i="${i}" class="${it.danger ? "danger" : ""}">${it.icon ? svg(it.icon) : ""}<span>${esc(it.label)}</span></button>`).join("");
+  host.appendChild(m);
+  const r = anchor.getBoundingClientRect(), w = Math.max(220, m.offsetWidth);
+  m.style.top = `${Math.round(r.bottom + 8)}px`;
+  m.style.left = `${Math.round(Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w)))}px`;
+  const close = () => { m.remove(); document.removeEventListener("pointerdown", out, true); document.removeEventListener("keydown", key); };
+  const out = e => { if (!m.contains(e.target) && e.target !== anchor && !anchor.contains(e.target)) close(); };
+  const key = e => { if (e.key === "Escape") { close(); anchor.focus(); } };
+  m.onclick = e => { const b = e.target.closest("[data-i]"); if (!b) return; close(); list[+b.dataset.i].run(); };
+  setTimeout(() => { document.addEventListener("pointerdown", out, true); document.addEventListener("keydown", key); });
+  m.querySelector("button")?.focus();
+  return close;
+}

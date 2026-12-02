@@ -146,12 +146,20 @@
 :root:not([data-iconset="normal"]) .ak .pill-btn:not(.secondary):active{transform:none;box-shadow:none}
 :root:not([data-iconset="normal"]) .ak.ak :is(.ap-title,.ap-sec>h3){font-family:var(--k-sans);font-weight:500;letter-spacing:-.03em}
 :root:not([data-iconset="normal"]) .ak.ak .ap-title{font-size:24px;line-height:1.1}
-:root:not([data-iconset="normal"]) .ak.ak .ap-sec>h3{font-size:12px;letter-spacing:.1em}
+:root:not([data-iconset="normal"]) .ak.ak :is(.ap-sec>h3,.dl-sec h3,.group-h){font-size:12px;letter-spacing:.1em}
 :root:not([data-iconset="normal"]) .ak.ak .ap-empty b{font-size:17px}
-:root:not([data-iconset="normal"]) .ak.ak :is(.row+.row,.ap-row+.ap-row){border-top-style:solid}
+:root:not([data-iconset="normal"]) .ak.ak :is(.row+.row,.ap-row+.ap-row,.dl-row+.dl-row,.sy-item+.sy-item,.ms-step+.ms-step,.ms-card+.ms-card,.ws-doc+.ws-doc,.ws-row+.ws-row,.ws-doc+.ws-row,.ws-row+.ws-doc){border-top-style:solid}
+.ak .tile-ic{background:var(--k-card)!important;color:var(--k-ink)!important;border:1px solid var(--k-line2);border-radius:50%!important}
 :root:not([data-iconset="normal"]) .ak.ak :is(.ap-card,.ap-card:nth-child(even)){border:1px solid var(--k-line);border-radius:22px}
 :root:not([data-iconset="normal"]) .ak.ak .ap-input{border:1px solid var(--k-line);border-radius:16px}
 @media (max-width:640px){:root:not([data-iconset="normal"]) .ak.ak .ap-title{font-size:20px}}
 /* line icons inside the apps (the doodle drawings stay on home) */
 .ak .ic .is-doodle{display:none}
 .ak .ic .is-line{display:inline}
+
+/* small menu (kit.js popMenu) */
+.ak .ak-menu{position:fixed;z-index:40;min-width:220px;max-width:calc(100vw - 16px);padding:6px;background:var(--k-card);border:1px solid var(--k-line);border-radius:18px;box-shadow:var(--k-shadow);display:flex;flex-direction:column;gap:2px}
+.ak .ak-menu button{display:flex;align-items:center;gap:10px;height:40px;padding:0 12px;border:0;border-radius:12px;background:none;color:var(--k-ink);font:400 14px var(--k-sans);text-align:left;white-space:nowrap}
+.ak .ak-menu button:hover,.ak .ak-menu button:focus-visible{background:var(--k-surf);outline:none}
+.ak .ak-menu button .ic{width:16px;height:16px;color:var(--k-muted)}
+.ak .ak-menu button.danger,.ak .ak-menu button.danger .ic{color:var(--k-orange-fg)}

@@ -14,6 +14,8 @@
 import * as store from "../../store.js";
 import { svg, tile } from "../../icons.js";
 import * as lists from "../../lists.js";
+import { kit, appBar, popMenu, label } from "../kit.js";
+import { appIcon } from "../../icons.js";
 import { parseCapture, dueLabel, toLocalInput } from "./parse.js";
 import { parseICS, eventsToDeadlines, idFor, isAvailableOnly } from "./ics.js";
 
@@ -221,6 +223,7 @@ let allLists = [];
 let listFilter = "all";   // a list id, or "all"
 let filter = "all";       // a course, inside the School list
 let showAllDone = false;
+let showDone = false;
 let lastUndo = null;
 
 function groups(list, now = new Date()) {
@@ -245,12 +248,13 @@ function rowHtml(d) {
   const src = SOURCES[d.source] || SOURCES.manual;
   const lid = lists.listOf(d, allLists), l = lists.byId(allLists, lid);
   // School items already show their course; everything else shows its list
-  const tag = d.course && lid === "school" ? `<span class="chip course" style="background:${courseColor(d.course)}">${esc(d.course)}</span>`
-    : `${l ? `<span class="chip course" style="background:${esc(l.color)}">${esc(l.name)}</span>` : ""}${d.course ? `<span class="chip course" style="background:${courseColor(d.course)}">${esc(d.course)}</span>` : ""}`;
+  const tagOf = (name, color) => `<span class="dl-tag"><i style="background:${esc(color)}"></i>${esc(name)}</span>`;
+  const tag = d.course && lid === "school" ? tagOf(d.course, courseColor(d.course))
+    : `${l ? tagOf(l.name, l.color) : ""}${d.course ? tagOf(d.course, courseColor(d.course)) : ""}`;
   return `<div class="dl-row ${d.done ? "done" : ""}" data-id="${d.id}">
     <button class="dl-check" data-act="toggle" aria-label="${d.done ? "Mark not done" : "Mark done"}">${svg("check")}</button>
     <button class="dl-main" data-act="edit">
-      <span class="t">${esc(d.title)}</span>
+      <span class="t">${esc(d.title)}${isExam(d) ? `<span class="dl-exam">Exam</span>` : ""}</span>
       <span class="dl-meta">${tag}<span title="${src.label}">${svg(src.icon)}</span><span>${d.due ? esc(dueLabel(d.due)) : "No date"}</span>${d.cents > 0 ? `<span class="dl-amt">${esc(moneyText(d.cents))}</span>` : ""}</span>
     </button>
     ${left.text ? `<span class="dl-left ${left.cls}">${left.text}</span>` : ""}
@@ -271,9 +275,12 @@ async function renderNow() {
   const g = groups(shown);
   const openIn = id => items.filter(d => !d.done && lists.listOf(d, allLists) === id).length;
 
-  $("#dl-filters").innerHTML = [`<button data-l="all" aria-pressed="${listFilter === "all"}">All</button>`,
-    ...allLists.map(l => { const n = openIn(l.id); return `<button data-l="${esc(l.id)}" aria-pressed="${listFilter === l.id}"><i style="background:${esc(l.color)}"></i>${esc(l.name)}${n ? `<span class="dl-fn">${n}</span>` : ""}</button>`; }),
-    `<button data-act="lists" aria-label="Edit lists" title="Edit lists">${svg("pencil")}</button>`].join("");
+  const openAll = items.filter(d => !d.done), lateAll = openAll.filter(d => d.due && d.due < Date.now()).length;
+  $("#dl-status").hidden = false;
+  $("#dl-status").textContent = openAll.length ? `${openAll.length} open${lateAll ? ` · ${lateAll} late` : ""}` : "All caught up";
+  $("#dl-filters").innerHTML = [`<button data-l="all" aria-pressed="${listFilter === "all"}">All${openAll.length ? `<span class="dl-fn">${openAll.length}</span>` : ""}</button>`,
+    ...allLists.map(l => { const n = openIn(l.id); return `<button data-l="${esc(l.id)}" aria-pressed="${listFilter === l.id}"><i style="background:${esc(l.color)}"></i>${esc(l.name)}<span class="dl-fn">${n}</span></button>`; }),
+    `<button class="dl-fedit" data-act="lists" aria-label="Edit lists" title="Edit lists">${svg("pencil")}</button>`].join("");
   $("#dl-courses").innerHTML = courses.length > 1 ? [`<button data-f="all" aria-pressed="${filter === "all"}">All classes</button>`,
     ...courses.map(c => `<button data-f="${esc(c)}" aria-pressed="${filter === c}"><i style="background:${courseColor(c)}"></i>${esc(c)}</button>`)].join("") : "";
   $("#dl-courses").hidden = courses.length < 2;
@@ -293,19 +300,66 @@ async function renderNow() {
   }
   if (g.done.length) {
     const doneList = showAllDone ? g.done : g.done.slice(0, 5);
-    html += `<section class="dl-sec"><h3>Done<span class="n">${g.done.length}</span></h3><div class="dl-list">${doneList.map(rowHtml).join("")}</div>
+    html += `<button class="dl-donebtn" id="dl-donebtn" aria-expanded="${showDone}">${svg("check")}Done · ${g.done.length}${svg("chevronDown", showDone ? "up" : "")}</button>`;
+    if (showDone) html += `<section class="dl-sec"><div class="dl-list">${doneList.map(rowHtml).join("")}</div>
       ${g.done.length > 5 ? `<button class="dl-more" id="dl-more-done">${showAllDone ? "Show fewer" : `Show all ${g.done.length}`}</button>` : ""}</section>`;
   }
   $("#dl-sections").innerHTML = html;
   const more = $("#dl-more-done"); if (more) more.onclick = () => { showAllDone = !showAllDone; render(); };
+  const db = $("#dl-donebtn"); if (db) db.onclick = () => { showDone = !showDone; render(); };
+  paintSide(cfg);
 
   const tucked = !cfg.url && cardTucked();
   if (tucked) $("#dl-connect").innerHTML = "";
-  $("#dl-bs").hidden = !tucked;
-  const sync = $("#dl-sync");
-  sync.hidden = !cfg.url;
-  $("#dl-bs-off").hidden = !cfg.url;
-  sync.title = cfg.lastSync ? `Brightspace synced ${new Date(cfg.lastSync).toLocaleString()}` : "Sync Brightspace";
+  bsState = { url: !!cfg.url, tucked };
+}
+let bsState = { url: false, tucked: false };
+
+/* ---------- side column: next up, this week, costs money, Brightspace ---------- */
+const agoText = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`; };
+function bigLeft(ms) {
+  const m = Math.max(0, ms) / 60000, h = m / 60, d = h / 24;
+  return d >= 2 ? `${Math.floor(d)}d` : h >= 1 ? `${Math.floor(h)}h` : `${Math.max(1, Math.floor(m))}m`;
+}
+function paintSide(cfg) {
+  const now = Date.now(), open = items.filter(d => !d.done);
+  const next = open.filter(d => d.due && d.due >= now).sort((a, b) => a.due - b.due)[0];
+  const parts = [];
+  if (next) {
+    const start = next.created && next.created < next.due ? next.created : next.due - 7 * 864e5;
+    const ring = Math.max(0, Math.min(1, (now - start) / (next.due - start)));
+    const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+    const when = next.due < +t0 + 864e5 ? `${new Date(next.due).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} tonight` : dueLabel(next.due);
+    parts.push(`<section class="ak-card dl-next" aria-label="Next up"><span class="ak-label">Next up</span>
+      <span class="dl-next-top"><span class="dl-next-ic">${appIcon("deadlines", { ring })}</span><span class="dl-next-v"><b>${bigLeft(next.due - now)}</b><span>left · ${esc(when)}</span></span></span>
+      <button class="dl-next-t" data-open="${esc(next.id)}"><b>${esc(next.title)}</b><span>${esc([next.course, next.cents ? moneyText(next.cents) : ""].filter(Boolean).join(" · ") || "Open it to see details")}</span></button>
+      <span class="dl-next-acts" id="dl-next-acts" data-id="${esc(next.id)}">${isCS(next) ? `<button class="ak-ghost dl-sm" data-go="code/deadline:${encodeURIComponent(next.id)}">${svg("code")}Open in Code</button>` : ""}</span></section>`);
+  }
+  const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+  const days = [...Array(7)].map((_, i) => { const a = +t0 + i * 864e5; return { a, n: open.filter(d => d.due && d.due >= a && d.due < a + 864e5).length, l: new Date(a).toLocaleDateString([], { weekday: "narrow" }) }; });
+  const total = days.reduce((s, d) => s + d.n, 0), max = Math.max(1, ...days.map(d => d.n));
+  parts.push(`<section class="ak-card dl-week" aria-label="This week">${label("This week", `${total} due`)}
+    <span class="dl-bars">${days.map((d, i) => `<span class="${i === 0 && d.n ? "now" : ""}" title="${d.n} due"><i style="height:${d.n ? 14 + Math.round(d.n / max * 52) : 6}px" class="${d.n ? "" : "none"}"></i><em>${esc(d.l)}</em></span>`).join("")}</span></section>`);
+  const money = open.filter(d => d.cents > 0).sort((a, b) => (a.due || 9e15) - (b.due || 9e15)).slice(0, 5);
+  if (money.length) parts.push(`<section class="ak-card dl-money" aria-label="Costs money">${label("Costs money", "held back in Wallet")}
+    ${money.map(d => `<button class="dl-mrow" data-open="${esc(d.id)}"><span>${esc(d.title)} ${d.due ? `<em>· ${esc(new Date(d.due).toLocaleDateString([], { weekday: "short" }))}</em>` : ""}</span><b>${esc(moneyText(d.cents))}</b></button>`).join("")}</section>`);
+  if (cfg.url) parts.push(`<section class="dl-bspill" aria-label="Brightspace">${svg("graduationCap")}<span><b>Brightspace</b> · ${cfg.lastSync ? `synced ${agoText(cfg.lastSync)}` : "not synced yet"}</span>
+    <button class="ak-circle dl-sm" id="dl-sync" aria-label="Sync Brightspace" title="Sync Brightspace">${svg("refreshCw")}</button></section>`);
+  else if (bsState.tucked) parts.push(`<section class="dl-bspill" aria-label="Brightspace">${svg("graduationCap")}<span><b>Brightspace</b> · not connected</span>
+    <button class="ak-ghost dl-sm" id="dl-bs">Connect</button></section>`);
+  const side = $("#dl-side");
+  side.innerHTML = parts.join("");
+  const sync = $("#dl-sync"); if (sync) sync.onclick = () => runSync(true);
+  const bs = $("#dl-bs"); if (bs) bs.onclick = () => { tuckCard(false); render(); };
+  if (next) {
+    const acts = $("#dl-next-acts");
+    import("../index.js").then(async m => {
+      if (!m.default.some(a => a.id === "milestones" && !a.hidden)) return;
+      const plan = await (await import("../milestones/milestones.js")).planFor(next.id);
+      if (!acts.isConnected || acts.dataset.id !== next.id || acts.querySelector("[data-plan]")) return;
+      acts.insertAdjacentHTML("beforeend", `<button class="ak-ghost dl-sm" data-plan data-go="${plan ? `milestones/${encodeURIComponent(plan.id)}` : `milestones/new?deadline=${encodeURIComponent(next.id)}`}">${svg("listChecks")}${plan ? "Open its plan" : "Break it into steps"}</button>`);
+    }).catch(() => {});
+  }
 }
 
 function cardTucked() { try { return localStorage.getItem("dl-connect-tucked") === "1"; } catch (e) { return false; } }
@@ -329,7 +383,7 @@ function connectHtml() {
 }
 function wireConnect() {
   const btn = $("#dl-bs-save"); if (!btn) return;
-  $("#dl-bs-later").onclick = () => { tuckCard(true); render(); ctx0.toast("Tap the cap icon up top whenever you want to connect Brightspace."); };
+  $("#dl-bs-later").onclick = () => { tuckCard(true); render(); ctx0.toast("Connect Brightspace any time from the ⋯ menu or the Brightspace card."); };
   btn.onclick = async () => {
     const url = $("#dl-bs-url").value.trim(), err = $("#dl-bs-err");
     err.textContent = "";
@@ -345,13 +399,13 @@ function wireConnect() {
 
 async function runSync(manual) {
   const btn = $("#dl-sync");
-  btn.classList.add("spin");
+  btn?.classList.add("spin");
   try {
     const r = await syncBrightspace();
     if (manual) ctx0.toast(r.added || r.updated || r.removed ? `Brightspace: ${r.added} new, ${r.updated} changed, ${r.removed} removed.` : "Brightspace is up to date.");
   } catch (e) {
     if (manual || e.message !== "not-connected") ctx0.toast(navigator.onLine ? e.message : "You're offline. Brightspace will sync when you're back online.");
-  } finally { btn.classList.remove("spin"); await tidy(); render(); }
+  } finally { btn?.classList.remove("spin"); await tidy(); render(); }
 }
 
 /** Clean copies and "Available" entries, and say so (with Undo) when something changed. */
@@ -477,24 +531,19 @@ function openLists() {
 
 /* ---------- markup ---------- */
 const MARKUP = () => `
-  <div class="dl-bar">
-    <button class="dl-home" data-home aria-label="Home">${svg("chevronLeft")}Home</button>
-    <span class="dl-title">Deadlines</span>
-    <span class="dl-spacer"></span>
-    <button class="icon-btn" id="dl-bs" aria-label="Connect Brightspace" title="Connect Brightspace" hidden>${svg("graduationCap")}</button>
-    <button class="icon-btn" id="dl-sync" aria-label="Sync Brightspace" hidden>${svg("refreshCw")}</button>
-    <button class="icon-btn" id="dl-bs-off" aria-label="Remove Brightspace and its deadlines" title="Remove Brightspace and its deadlines" hidden>${svg("trash2")}</button>
-    <button class="icon-btn" id="dl-new" aria-label="New deadline">${svg("plus")}</button>
-  </div>
+  ${appBar({ id: "deadlines", name: "Deadlines", statusId: "dl-status", moreId: "dl-more", more: "More" })}
   <div class="dl-scroll"><div class="dl-body">
-    <form class="dl-add" id="dl-add" autocomplete="off">
-      <div class="dl-add-row">${svg("plus")}<input id="dl-add-in" placeholder="“cs proj 3 fri 11:59” or “frat dues fri”" aria-label="Add a deadline or reminder"><button class="pill-btn" type="submit">Add</button></div>
-      <div class="dl-preview" id="dl-add-prev"></div>
-    </form>
-    <div id="dl-connect"></div>
-    <div class="dl-filters" id="dl-filters" role="group" aria-label="List"></div>
-    <div class="dl-filters dl-courses" id="dl-courses" role="group" aria-label="Class" hidden></div>
-    <div id="dl-sections"></div>
+    <div class="dl-maincol">
+      <form class="dl-add" id="dl-add" autocomplete="off">
+        <div class="dl-add-row">${svg("plus")}<input id="dl-add-in" placeholder="“cs proj 3 fri 11:59” or “frat dues $120 fri”" aria-label="Add a deadline or reminder"><button class="pill-btn" type="submit">Add</button></div>
+        <div class="dl-preview" id="dl-add-prev"></div>
+      </form>
+      <div id="dl-connect"></div>
+      <div class="dl-filters" id="dl-filters" role="group" aria-label="List"></div>
+      <div class="dl-filters dl-courses" id="dl-courses" role="group" aria-label="Class" hidden></div>
+      <div id="dl-sections"></div>
+    </div>
+    <aside class="dl-side" id="dl-side" aria-label="Overview"></aside>
   </div></div>`;
 
 /** Shared live preview for quick-capture inputs. */
@@ -524,7 +573,7 @@ function loadCss() {
 
 async function mount(el, ctx) {
   ctx0 = ctx; root = el; loadCss();
-  el.classList.add("dl");
+  kit(el); el.classList.add("dl");
   el.innerHTML = MARKUP();
   const input = $("#dl-add-in");
   input.addEventListener("input", async () => { $("#dl-add-prev").innerHTML = await previewHtml(input.value); });
@@ -536,14 +585,22 @@ async function mount(el, ctx) {
     ctx0.toast(`Added “${item.title}”${item.due ? ` · ${dueLabel(item.due)}` : ""}`);
     render();
   };
-  $("#dl-new").onclick = () => openEdit(null);
-  $("#dl-sync").onclick = () => runSync(true);
-  $("#dl-bs-off").onclick = async () => {
+  const bsOff = async () => {
     const r = await removeBrightspace(); tuckCard(true);
     ctx0.toast(`Brightspace removed: ${r.count} deadline${r.count === 1 ? "" : "s"} deleted.`, { label: "Undo", run: async () => { await r.undo(); tuckCard(false); document.querySelector(".toast").hidden = true; render(); } });
     render();
   };
-  $("#dl-bs").onclick = () => { tuckCard(false); render(); };
+  $("#dl-more").onclick = e => popMenu(e.currentTarget, [
+    { label: "New deadline with details", icon: "plus", run: () => openEdit(null) },
+    { label: "Edit lists", icon: "pencil", run: () => openLists() },
+    bsState.url && { label: "Sync Brightspace now", icon: "refreshCw", run: () => runSync(true) },
+    !bsState.url && bsState.tucked && { label: "Connect Brightspace", icon: "graduationCap", run: () => { tuckCard(false); render(); } },
+    bsState.url && { label: "Remove Brightspace and its deadlines", icon: "trash2", danger: true, run: bsOff },
+  ]);
+  $("#dl-side").addEventListener("click", e => {
+    const go = e.target.closest("[data-go]"); if (go) { location.hash = go.dataset.go; return; }
+    const o = e.target.closest("[data-open]"); if (o) { const d = items.find(x => x.id === o.dataset.open); if (d) openEdit(d); }
+  });
   $("#dl-filters").addEventListener("click", e => {
     if (e.target.closest('[data-act="lists"]')) return openLists();
     const b = e.target.closest("[data-l]"); if (b) { listFilter = b.dataset.l; filter = "all"; saveFilter(); render(); }
