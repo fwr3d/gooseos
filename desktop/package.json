@@ -1,0 +1,14 @@
+{
+  "name": "gooseos-desktop",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "icons": "tauri icon ../icons/icon-512.png",
+    "build": "tauri build --target x86_64-pc-windows-msvc && node copy-installer.mjs"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}
