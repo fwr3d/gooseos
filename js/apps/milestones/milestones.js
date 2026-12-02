@@ -19,9 +19,10 @@ import * as files from "../../files.js";
 import * as sync from "../../sync.js";
 import { openViewer, viewFile } from "../../viewer.js";
 import { loadTemplates, openCreator, stepsFromPlan } from "./templates.js";
-import { listDocs, saveDoc, removeDoc, moveDocs, studyPrompt, copyText, renderMd, openDocEditor, KINDS } from "./workspace.js";
+import { listDocs, saveDoc, removeDoc, moveDocs, copyText, renderMd, openDocEditor, KINDS } from "./workspace.js";
 import { classNotesInto } from "../schedule/class.js";
 import { openPractice, marksOf } from "./practice.js";
+import { openPrompts, promptContext, defaultPrompt } from "./prompts.js";
 
 const tplLabel = m => m.templateName || TEMPLATES[m.template]?.label || "Custom";
 
@@ -329,11 +330,11 @@ function drawWorkspace() {
         <button class="ms-ob sm" data-act="ws-note">${svg("plus")}Note</button>
         <label class="ms-ob sm ws-file" tabindex="0">${svg("paperclip")}File<input type="file" id="ms-fpick" multiple hidden></label></span>
     </div>
-    ${m.template === "exam" ? `<div class="ws-prompt">
+    <div class="ws-prompt">
       <span class="ws-pic">${svg("sparkles")}</span>
-      <span class="grow"><b>Study prompt</b><span>${esc(promptSub)}</span></span>
-      <button class="ms-ob sm ws-copy" data-act="ws-copy">${svg("copy")}Copy prompt</button>
-    </div>` : ""}
+      <span class="grow"><b>Prompts for Claude</b><span>${esc(promptSub)}</span></span>
+      <button class="ms-ob sm ws-copy" data-act="ws-copy">${svg("sparkles")}Prompts</button>
+    </div>
     ${qRev ? `<div class="ws-doc ws-qrev" data-did="${esc(qRev.id)}"><div class="ws-docrow"><span class="ws-row"><span class="ws-ic">${svg("circleHelp")}</span>
       <span class="grow"><span class="t">${esc(qRev.title)}</span><span class="s">${esc(`${(step.keys || []).length} marked shaky`)}</span></span></span>
       <button class="ms-ob sm ws-practice" data-act="ws-practice-shaky">${svg("play")}Practice these</button></div></div>` : ""}
@@ -433,7 +434,7 @@ function reviewToast(id, list) {
   } });
 }
 /** For the doc editor: builds the prompt for a guide or practice questions on this step. */
-const promptFor = sid => ws.m.template === "exam" ? kind => studyPrompt(ws.m, sid ? ws.m.steps.find(s => s.id === sid) : null, kind) : null;
+const promptFor = sid => kind => defaultPrompt(promptContext(ws.m, sid ? ws.m.steps.find(s => s.id === sid) : null, ws.docs, ws.att), kind);
 function markSel() {
   root.querySelectorAll(".ms-step").forEach(r => r.classList.toggle("sel", r.dataset.sid === sel));
 }
@@ -757,9 +758,9 @@ async function mount(el, ctx) {
     }
     if (act === "ws-copydoc" && doc) { ctx0.toast(await copyText(doc.body || "") ? "Copied" : "Couldn't copy. Select the text instead."); return; }
     if (act === "ws-copy" && ws) {
-      const step = sel ? ws.m.steps.find(s => s.id === sel) : null;
-      const ok = await copyText(studyPrompt(ws.m, step, "guide"));
-      ctx0.toast(ok ? "Prompt copied. Paste it into your AI, then add the answer as a note." : "Couldn't copy the prompt.");
+      const step = sel ? ws.m.steps.find(s => s.id === sel) : null, owner = ownerOf(id, sel);
+      openPrompts(root, { m: ws.m, step, docs: ws.docs, att: ws.att, toast: ctx0.toast,
+        save: doc => saveDoc({ ...doc, owner }), onSaved: nid => { openDoc = nid; renderDetail(id); } });
       return;
     }
     if (act === "toggle") {
