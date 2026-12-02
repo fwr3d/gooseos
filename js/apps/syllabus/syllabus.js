@@ -191,7 +191,7 @@ async function doImport(course) {
   // weights → the course in Schedule
   if (course && r.weights.length) {
     const raw = await store.get("courses", course.id);
-    if (raw) await store.put("courses", course.id, { ...raw, weights: r.weights.map(w => ({ label: w.label, pct: w.pct })) });
+    if (raw) await store.put("courses", course.id, { ...raw, weights: r.weights.map(w => ({ label: w.label, pct: w.pct })), weightsFrom: { by: "syllabus", at: Date.now() } });
   }
   root.querySelector(".sy-foot").hidden = true;
   $("#sy-main").innerHTML = `<div class="ap-card sy-done">${svg("circleCheckBig")}

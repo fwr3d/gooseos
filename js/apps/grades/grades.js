@@ -19,7 +19,9 @@
 // For "what do I need", every item still to come (and every category with
 // nothing added yet) is assumed to get the same average x, and we solve for x.
 import * as store from "../../store.js";
-import { svg } from "../../icons.js";
+import { svg, appIcon } from "../../icons.js";
+import { kit, appBar, label as kLabel, popMenu } from "../kit.js";
+import { courseColor } from "../deadlines/deadlines.js";
 
 const APP = "grades", D = 864e5;
 const LETTERS = ["A", "B", "C", "D"];
@@ -155,14 +157,17 @@ export async function dropWaiting(deadlineId) {
   if (it && isWaiting(it)) await store.remove(APP, id);
 }
 async function saveWeights(course, weights) {
-  if (course.own) { const raw = (await store.get(APP, course.id)) || { code: course.code }; await store.put(APP, course.id, { ...raw, weights }); return; }
+  const weightsFrom = { by: "you", at: Date.now() };
+  if (course.own) { const raw = (await store.get(APP, course.id)) || { code: course.code }; await store.put(APP, course.id, { ...raw, weights, weightsFrom }); return; }
   const raw = await store.get("courses", course.id);
-  if (raw) await store.put("courses", course.id, { ...raw, weights });
+  if (raw) await store.put("courses", course.id, { ...raw, weights, weightsFrom });
 }
 
 /* ---------- view ---------- */
 let ctx0, root, openId = null, target = "A";
+const openCats = new Map();   // "<course>|<cat>" -> true/false when you open or fold a category
 const $ = s => root.querySelector(s);
+const wide = () => matchMedia("(min-width: 900px)").matches;
 function setRoute() { history.replaceState(null, "", `${location.pathname}${location.search}#grades${openId ? "/" + encodeURIComponent(openId) : ""}`); }
 
 function undoToast(msg, undo) {
@@ -171,15 +176,21 @@ function undoToast(msg, undo) {
 
 import { latest } from "../../latest.js";
 const render = latest(renderNow);
+let shownCourse = null;
 async function renderNow() {
   const data = await loadAll();
-  const course = openId && data.courses.find(c => c.id === openId);
-  if (openId && !course) openId = null;
-  $("#gr-title").textContent = course ? course.code : "Grades";
-  $("#gr-back").hidden = !course;
-  $("#gr-home").hidden = !!course;
-  $("#gr-set").hidden = !course;
-  if (course) renderCourse(course, data); else renderList(data);
+  if (openId && !data.courses.some(c => c.id === openId)) openId = null;
+  // wide screens always show a class next to the list; phones show the list until you open one
+  const course = data.courses.find(c => c.id === openId) || data.courses[0] || null;
+  shownCourse = course;
+  root.classList.toggle("gr-open", !!openId);
+  root.classList.toggle("gr-none", !data.courses.length);
+  const waiting = data.items.filter(i => isWaiting(i) && data.courses.some(c => c.id === i.course));
+  const st = $("#gr-status");
+  st.innerHTML = data.courses.length ? `${data.courses.length} class${data.courses.length === 1 ? "" : "es"}${waiting.length ? ` · <b>${waiting.length} waiting on a score</b>` : ""}` : "";
+  st.hidden = !data.courses.length;
+  renderList(data, course);
+  if (course) renderCourse(course, data); else $("#gr-main").innerHTML = "";
 }
 
 function needLine(n, L) {
@@ -187,54 +198,72 @@ function needLine(n, L) {
   if (n.kind === "done") return `Final: ${pct(n.final)}`;
   if (n.kind === "locked") return `${L} is locked in`;
   if (n.kind === "out") return `${L} is out of reach`;
-  return `${pct(n.x, 0)} avg for ${an(L)}`;
+  return `${L} needs ${pct(n.x, 1)}`;
 }
 /** The best letter still in reach, and what it takes. */
 function bestReach(g) {
   for (const L of LETTERS) { const n = g.need[L]; if (n.kind === "locked" || n.kind === "need") return { L, n }; }
   return null;
 }
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+/** One line under each class: what it takes from here. */
+function classLine(g) {
+  const nWait = g.cats.reduce((n, c) => n + c.items.filter(isWaiting).length, 0) + g.loose.filter(isWaiting).length;
+  const toCome = g.nToCome - nWait;
+  if (g.current === null) return toCome ? `${toCome} still to come · no scores yet` : nWait ? `${nWait} waiting on a score` : "No scores yet";
+  if (g.left <= 0.05) return `All graded · final ${pct(g.current)}, ${an(g.letter)}`;
+  const best = bestReach(g);
+  if (!best) return `Below a D even with 100% on the rest`;
+  const lost = best.L !== "A" ? `${cap(an("A"))} is out of reach · ` : "";
+  if (best.n.kind === "locked") return best.L === "A" ? "A locked in, even with zeros" : `${lost}${best.L} locked in`;
+  const keep = g.letter && rank(g.letter) <= rank(best.L) ? "to keep" : "for";
+  return best.L === "A" ? `Need ${pct(best.n.x, 1)} on the rest ${keep} an A` : `${lost}need ${pct(best.n.x, 1)} ${keep} ${an(best.L)}`;
+}
 
-function renderList({ courses, items, settings }) {
+const letterDot = L => `<span class="gr-lt">${L || "—"}</span>`;
+
+function renderList({ courses, items, settings }, shown) {
+  const side = $("#gr-side");
   if (!courses.length) {
-    $("#gr-body").innerHTML = `
+    side.innerHTML = `
       <div class="ap-card pad gr-intro">
-        <span class="gr-ic">${svg("calculator")}</span>
+        <span class="gr-ic">${appIcon("grades")}</span>
         <h2>Know where you stand</h2>
         <p class="gr-note">Add each score as it comes back. Grades shows your grade in every class and what you need on the rest.</p>
-        <a class="pill-btn" href="#schedule">Add classes in Schedule</a>
+        <a class="ak-solid" href="#schedule">Add classes in Schedule</a>
         <p class="gr-note">Scan a syllabus too, and its grading weights fill in here by themselves.</p>
-      </div>
-      ${addClassForm()}`;
+        ${addClassForm()}
+      </div>`;
     wireAddClass();
     return;
   }
   const gs = courses.map(c => grade(c, items, cutoffsOf(settings, c.id)));
   const waiting = items.filter(i => isWaiting(i) && courses.some(c => c.id === i.course)).sort((a, b) => (a.doneAt || 0) - (b.doneAt || 0));
   const codeOf = id => courses.find(c => c.id === id).code;
-  $("#gr-body").innerHTML = `
-    ${waiting.length ? `<section class="ap-sec gr-waiting"><h3>Waiting on a score<span class="n">${waiting.length}</span></h3>
-      <div class="ap-card">${waiting.map(i => `<button class="ap-row gr-item tocome" data-wait="${esc(i.id)}">
-        <span class="grow"><span class="t">${esc(i.title || "Untitled")}</span><span class="s">${esc([codeOf(i.course), i.cat && i.cat !== POINTS ? i.cat : "", i.doneAt ? `done ${md(i.doneAt)}` : ""].filter(Boolean).join(" · "))}</span></span>
-        <span class="ap-pill warn">add score</span></button>`).join("")}</div>
-      <p class="gr-hint">Finished, not graded yet. Tap one when the score comes back.</p></section>` : ""}
-    <div class="gr-list">${gs.map(g => {
-      const best = g.current !== null ? bestReach(g) : null;
-      const nWait = g.cats.reduce((n, c) => n + c.items.filter(isWaiting).length, 0) + g.loose.filter(isWaiting).length;
-      const toCome = g.nToCome - nWait;
-      const sub = [g.current === null ? (toCome ? `${toCome} still to come · no scores yet` : "No scores yet")
-        : [`${g.nGraded} graded`, toCome ? `${toCome} to come` : "", g.left > 0.05 ? (best ? needLine(best.n, best.L) : "") : "all graded"].filter(Boolean).join(" · "),
-        nWait ? `${nWait} waiting on a score` : ""].filter(Boolean).join(" · ");
-      return `<button class="ap-card gr-class" data-class="${esc(g.course.id)}">
-        <span class="gr-class-top"><span class="grow"><span class="t">${esc(g.course.code)}</span>${g.course.name ? `<span class="s">${esc(g.course.name)}</span>` : ""}</span>
-          ${g.current === null ? `<span class="ap-pill">—</span>` : `<span class="gr-num">${pct(g.current)}</span><span class="gr-letter ${toneOf(g.letter)}">${g.letter}</span>`}</span>
-        <span class="ap-bar-meter"><i style="width:${g.current === null ? 0 : Math.max(0, Math.min(100, g.current))}%;background:var(--${g.letter ? toneOf(g.letter) : "accent"})"></i></span>
-        <span class="gr-sub">${esc(sub)}${g.weighted ? "" : " · points"}</span>
+  side.innerHTML = `<section class="ap-card gr-classes">
+    ${waiting.length ? `${kLabel("Waiting on a score")}
+      ${waiting.map(i => `<button class="gr-wait" data-wait="${esc(i.id)}">
+        <span class="ak-dot">${appIcon("deadlines")}</span>
+        <span class="grow"><span class="t">${esc(i.title || "Untitled")}</span><span class="s">${esc([codeOf(i.course), i.cat && i.cat !== POINTS ? i.cat : "", i.doneAt ? `done ${md(i.doneAt)}${i.deadline ? " in Deadlines" : ""}` : ""].filter(Boolean).join(" · "))}</span></span>
+        <span class="ak-chip orange sm">Add score</span></button>`).join("")}
+      <p class="gr-hint">Finished, not graded yet. Tap one when the score comes back.</p>
+      <span class="gr-sep"></span>` : ""}
+    ${kLabel("Your classes", "from Schedule")}
+    ${gs.map(g => {
+      const col = courseColor(g.course.code), on = shown && shown.id === g.course.id;
+      return `<button class="gr-class" data-class="${esc(g.course.id)}" aria-current="${on}">
+        <span class="gr-class-top"><i class="gr-cdot" style="background:${col}"></i>
+          <span class="grow"><span class="t">${esc(g.course.code)}</span>${g.course.name ? `<span class="s">${esc(g.course.name)}</span>` : ""}</span>
+          ${g.current === null ? "" : `<span class="gr-num">${pct(g.current)}</span>`}${letterDot(g.letter)}</span>
+        <span class="gr-meter"><i style="width:${g.current === null ? 0 : Math.max(0, Math.min(100, g.current))}%;background:${col}"></i></span>
+        <span class="gr-sub">${esc(classLine(g))}${g.weighted ? "" : " · points"}</span>
       </button>`;
-    }).join("")}</div>
-    ${addClassForm()}`;
-  root.querySelectorAll("[data-class]").forEach(b => b.onclick = () => openCourse(b.dataset.class));
-  root.querySelectorAll("[data-wait]").forEach(b => b.onclick = async () => {
+    }).join("")}
+    <span class="gr-fill"></span>
+    ${addClassForm()}
+  </section>`;
+  side.querySelectorAll("[data-class]").forEach(b => b.onclick = () => openCourse(b.dataset.class));
+  side.querySelectorAll("[data-wait]").forEach(b => b.onclick = async () => {
     const it = items.find(i => i.id === b.dataset.wait); if (!it) return;
     await openCourse(it.course);
     const c = courses.find(x => x.id === it.course);
@@ -243,8 +272,8 @@ function renderList({ courses, items, settings }) {
   wireAddClass();
 }
 
-const addClassForm = () => `<details class="gr-addclass"><summary>Class not in Schedule?</summary>
-  <form class="ap-input" id="gr-newclass" autocomplete="off">${svg("plus")}<input id="gr-newcode" placeholder="Course code, like CS 25100" aria-label="Course code"><button class="pill-btn" type="submit">Add</button></form></details>`;
+const addClassForm = () => `<details class="gr-addclass"><summary>${svg("plus")}Class not in Schedule?</summary>
+  <form class="ap-input" id="gr-newclass" autocomplete="off"><input id="gr-newcode" placeholder="Course code, like CS 25100" aria-label="Course code"><button class="ak-ghost sm" type="submit">Add</button></form></details>`;
 function wireAddClass() {
   const f = $("#gr-newclass"); if (!f) return;
   f.onsubmit = async e => {
@@ -255,77 +284,120 @@ function wireAddClass() {
     openCourse(id);
   };
 }
-function openCourse(id) { openId = id; setRoute(); root.querySelector(".ap-scroll").scrollTop = 0; return render(); }
+function openCourse(id) {
+  openId = id; setRoute();
+  if (!wide()) root.querySelector(".ap-scroll").scrollTop = 0;
+  return render();
+}
 
 function needBig(n, L, g) {
-  if (n.kind === "done") return `<div class="gr-need-v">${pct(n.final)}</div><p class="gr-note">Everything's graded. That's your final, ${an(letterOf(n.final, g.cut))}.</p>`;
-  if (n.kind === "locked") return `<div class="gr-need-v good">Locked in</div><p class="gr-note">Even zeros on everything left keep ${an(L)}.</p>`;
-  if (n.kind === "out") return `<div class="gr-need-v bad">Out of reach</div><p class="gr-note">100% on everything left gets you ${pct(n.max)}, ${an(letterOf(n.max, g.cut))}.</p>`;
+  if (n.kind === "done") return `<span class="gr-need-v"><b>${pct(n.final)}</b><span>Everything's graded. That's your final, ${an(letterOf(n.final, g.cut))}.</span></span>`;
+  if (n.kind === "locked") return `<span class="gr-need-v"><b class="good">Locked in</b><span>even zeros on everything left keep ${an(L)}</span></span>`;
+  if (n.kind === "out") return `<span class="gr-need-v"><b class="bad">Out of reach</b><span>100% on the rest gets you ${pct(n.max)}, ${an(letterOf(n.max, g.cut))}</span></span>`;
   const tone = n.x > 95 ? "bad" : n.x > 85 ? "warn" : "";
-  return `<div class="gr-need-v ${tone}">${pct(n.x, 1)}<span>average</span></div><p class="gr-note">on the ${pct(g.left, 0)} of the grade still to come.</p>`;
+  return `<span class="gr-need-v"><b class="${tone}">${pct(n.x, 1)}</b><span>average on the ${pct(g.left, 0)} still to come</span></span>`;
+}
+
+/** How much of each category is graded, sized by its weight. */
+function weightBar(g, col) {
+  const done = Math.max(0, Math.min(100, 100 - g.left));
+  const cats = g.cats.filter(c => c.w > 0);
+  return `<div class="gr-wbar">
+    <div class="gr-wb" role="img" aria-label="${pct(done, 0)} of the grade is graded, ${pct(100 - done, 0)} still to come">${cats.map(c => {
+      const all = c.possible + c.toCome, f = all > 0 ? c.possible / all * 100 : 0;
+      return `<span style="flex:${c.w}"><i style="width:${f}%;background:${col}"></i></span>`;
+    }).join("")}</div>
+    ${g.weighted ? `<div class="gr-wbl">${cats.map(c => `<span style="flex:${c.w}"><b>${esc(c.label)}</b> ${pts(c.w)}%</span>`).join("")}</div>` : ""}
+    <span class="gr-legend"><span><i style="background:${col}"></i>graded, ${pct(done, 0)}</span><span><i></i>still to come, ${pct(100 - done, 0)}</span></span>
+  </div>`;
+}
+
+/** Where this class's weights came from. */
+function weightSource(course) {
+  const f = course.weightsFrom || {};
+  if (f.by === "syllabus") return `<span class="gr-src"><span class="ak-dot">${appIcon("syllabus")}</span><span>From your syllabus scan${f.at ? `, ${md(f.at)}` : ""}</span></span>`;
+  if (f.by === "you") return `<span class="gr-src"><span class="ak-dot">${appIcon("grades")}</span><span>Typed in by you${f.at ? `, ${md(f.at)}` : ""}</span></span>`;
+  return `<span class="gr-src"><span class="ak-dot">${appIcon(course.own ? "grades" : "schedule")}</span><span>${course.own ? "Saved on this class here" : "Saved on the class in Schedule"}</span></span>`;
 }
 
 function renderCourse(course, { items, settings }) {
   const g = grade(course, items, cutoffsOf(settings, course.id));
-  const n = g.need[target];
+  const n = g.need[target], col = courseColor(course.code);
   const catOpts = g.cats.map(c => `<option value="${esc(c.label)}">${esc(c.label)}</option>`).join("");
   const itemRow = i => {
     const done = typeof i.score === "number", wait = isWaiting(i);
     const p = done && +i.outOf > 0 ? i.score / i.outOf * 100 : null;
     const out = +i.outOf > 0 ? `<small>/${pts(i.outOf)}</small>` : "";
-    return `<button class="ap-row gr-item ${done ? "" : "tocome"}" data-item="${esc(i.id)}">
-      <span class="grow"><span class="t">${esc(i.title || "Untitled")}</span><span class="s">${done ? `Graded ${md(i.at || Date.now())}` : wait ? `Waiting on a score${i.doneAt ? ` · done ${md(i.doneAt)}` : ""}` : "Still to come"}</span></span>
+    return `<button class="gr-item ${done ? "" : "tocome"}" data-item="${esc(i.id)}">
+      <span class="grow"><span class="t">${esc(i.title || "Untitled")}</span><span class="s">${done ? `Graded ${md(i.at || Date.now())}` : wait ? `Done${i.doneAt ? ` ${md(i.doneAt)}` : ""} · tap to add the score` : "Still to come"}</span></span>
       <span class="gr-score">${done ? `${pts(i.score)}${out}` : `—${out}`}</span>
-      ${p !== null ? `<span class="ap-pill ${toneOf(letterOf(p, g.cut))}">${pct(p, 0)}</span>` : wait ? `<span class="ap-pill warn">waiting</span>` : `<span class="ap-pill">to come</span>`}
+      <span class="gr-pc">${p !== null ? `<span class="ak-chip blue sm">${pct(p, 0)}</span>` : wait ? `<span class="ak-chip orange sm">waiting</span>` : `<span class="ak-chip sm">to come</span>`}</span>
     </button>`;
   };
-  $("#gr-body").innerHTML = `
-    <section class="ap-card pad gr-hero">
-      <span class="gr-k">Current grade</span>
-      ${g.current === null ? `<div class="gr-big muted">—</div><p class="gr-note">Add your first score below.</p>`
-        : `<div class="gr-big"><span class="gr-letter big ${toneOf(g.letter)}">${g.letter}</span>${pct(g.current)}</div>
-           <div class="ap-bar-meter"><i style="width:${Math.max(0, Math.min(100, g.current))}%;background:var(--${toneOf(g.letter)})"></i></div>
-           <p class="gr-note">From ${g.nGraded} score${g.nGraded === 1 ? "" : "s"}, covering ${pct(g.counted, 0)} of the grade.</p>`}
-    </section>
-
-    ${n.kind === "done" ? (g.nGraded ? `<section class="ap-card pad gr-need"><span class="gr-k">Final grade</span>${needBig(n, target, g)}
-      <p class="gr-others">Add something that's still to come (leave the score empty) to see what you need on it.</p></section>` : "")
-    : `<section class="ap-card pad gr-need">
-      <div class="gr-need-head"><span class="gr-k">What do I need?</span>
-        <div class="ap-tabs" role="group" aria-label="Target grade">${["A", "B", "C"].map(L => `<button data-target="${L}" aria-pressed="${target === L}">${L}</button>`).join("")}</div></div>
-      ${needBig(n, target, g)}
-      <p class="gr-others">${["A", "B", "C"].filter(L => L !== target).map(L => needLine(g.need[L], L)).join(" · ")}</p>
-    </section>`}
-
-    <form class="ap-card pad gr-add" id="gr-add" autocomplete="off">
-      <span class="gr-k">Add a score</span>
-      <input class="field" name="title" placeholder="What was it? (Quiz 3)" aria-label="Name" required>
-      <div class="gr-add-row ${g.weighted ? "cats" : ""}">
-        <input class="field" name="score" inputmode="decimal" placeholder="Score" aria-label="Score (leave empty if not graded yet)">
-        <span class="gr-slash">/</span>
-        <input class="field" name="outOf" inputmode="decimal" placeholder="Out of" aria-label="Out of" required>
-        ${g.weighted ? `<select class="field" name="cat" aria-label="Category">${catOpts}</select>` : ""}
-        <button class="pill-btn" type="submit">Add</button>
+  const catOpen = c => { const k = course.id + "|" + c.label; return openCats.has(k) ? openCats.get(k) : c.items.length <= 5; };
+  const catHtml = c => {
+    const open = catOpen(c), nTo = c.nToCome;
+    const sub = g.weighted ? `${pts(c.w)}% of grade` : "Graded on total points";
+    const avg = c.avg !== null ? pct(c.avg * 100) : "";
+    const items = c.items.slice().sort((a, b) => (typeof a.score === "number") - (typeof b.score === "number") || (b.at || 0) - (a.at || 0));
+    return `<div class="gr-cat${open ? " open" : ""}">
+      <button class="gr-cat-h" data-cat="${esc(c.label)}" aria-expanded="${open}"><span class="t">${esc(c.label)}</span>
+        <span class="s">${sub}${open || !c.items.length ? "" : ` · ${c.nGraded} graded${nTo ? `, ${nTo} to come` : ""}`}</span><span class="grow"></span>
+        <span class="gr-cat-avg">${avg}</span>${c.items.length ? svg("chevronDown") : ""}</button>
+      ${open ? (items.length ? items.map(itemRow).join("") : g.weighted ? `<p class="gr-hint">Counts as still to come until you add something.</p>` : "") : ""}
+    </div>`;
+  };
+  const others = ["A", "B", "C"].filter(L => L !== target).map(L => needLine(g.need[L], L)).join(" · ");
+  $("#gr-main").innerHTML = `
+    <section class="ap-card gr-hero">
+      <div class="gr-now">
+        <span class="gr-code"><i class="gr-cdot" style="background:${col}"></i>${esc(course.code)}<span class="ak-chip sm">${n.kind === "done" && g.nGraded ? "Final grade" : "Current grade"}</span></span>
+        ${g.current === null ? `<span class="gr-big muted">—</span><span class="gr-note">Add your first score.</span>`
+          : `<span class="gr-big"><span class="gr-lt big">${g.letter}</span>${pct(g.current)}</span>
+             <span class="gr-note">From ${g.nGraded} score${g.nGraded === 1 ? "" : "s"}. ${g.letter === "F" ? `A D starts at ${pts(g.cut.D)}%.` : `${cap(an(g.letter))} starts at ${pts(g.cut[g.letter])}%.`}</span>`}
       </div>
-      <span class="gr-note">Leave the score empty for something that's still to come.</span>
-    </form>
-
-    ${g.cats.map(c => `<section class="ap-sec"><h3>${esc(c.label)}${g.weighted ? `<span class="n">${pts(c.w)}%</span>` : ""}<span class="gr-h-avg">${c.avg !== null ? pct(c.avg * 100) : c.items.length ? "" : "nothing added"}</span></h3>
-      ${c.items.length ? `<div class="ap-card">${c.items.sort((a, b) => (typeof a.score === "number") - (typeof b.score === "number") || (b.at || 0) - (a.at || 0)).map(itemRow).join("")}</div>`
-        : g.weighted ? `<p class="gr-hint">Counts as still to come until you add something.</p>` : ""}
-    </section>`).join("")}
-    ${g.loose.length ? `<section class="ap-sec bad"><h3>No category<span class="n">${g.loose.length}</span></h3><div class="ap-card">${g.loose.map(itemRow).join("")}</div>
-      <p class="gr-hint">These don't count. Tap one to pick a category.</p></section>` : ""}
-
-    <section class="ap-card pad gr-weights">
-      ${g.weighted ? `<span class="gr-k">Grading weights</span>
-        <div class="gr-wlist">${g.cats.map(c => `<span class="chip">${esc(c.label)} ${pts(c.w)}%</span>`).join("")}</div>
-        ${Math.abs(g.weightSum - 100) > 0.01 ? `<span class="gr-note warn">These add up to ${pts(g.weightSum)}%, so each is scaled to fit.</span>` : ""}`
-      : `<span class="gr-k">No grading weights yet</span><span class="gr-note">Grading on total points for now. Scan the syllabus, or type the weights in.</span>`}
-      <div class="gr-wacts"><button type="button" class="pill-btn secondary" id="gr-editw">${g.weighted ? "Edit weights" : "Add weights"}</button>${g.weighted ? "" : `<a class="pill-btn secondary" href="#syllabus">Scan syllabus</a>`}</div>
-    </section>`;
+      <span class="gr-vline"></span>
+      <div class="gr-need">
+        ${n.kind === "done" ? `${kLabel("Where it ended")}${g.nGraded ? needBig(n, target, g) : `<span class="gr-note">Nothing added yet.</span>`}
+          <span class="gr-note">Add something that's still to come (leave the score empty) to see what you need on it.</span>`
+        : `<span class="gr-need-head">${kLabel("What do I need?")}
+          <span class="gr-seg" role="group" aria-label="Target grade">${["A", "B", "C"].map(L => `<button data-target="${L}" aria-pressed="${target === L}">${L}</button>`).join("")}</span></span>
+          ${needBig(n, target, g)}
+          <span class="gr-others">${esc(others)}</span>`}
+        ${weightBar(g, col)}
+      </div>
+    </section>
+    <div class="gr-pair">
+      <section class="ap-card gr-cats">
+        ${g.cats.map(catHtml).join("")}
+        ${g.loose.length ? `<div class="gr-cat open bad"><div class="gr-cat-h"><span class="t">No category</span><span class="s">These don't count. Tap one to pick a category.</span></div>${g.loose.map(itemRow).join("")}</div>` : ""}
+      </section>
+      <div class="gr-aside">
+        <form class="ak-card gr-add" id="gr-add" autocomplete="off">
+          ${kLabel("Add a score")}
+          <input class="field" name="title" placeholder="What was it? (Quiz 3)" aria-label="Name" required>
+          <div class="gr-add-row"><input class="field" name="score" inputmode="decimal" placeholder="Score" aria-label="Score (leave empty if not graded yet)">
+            <span class="gr-slash">/</span><input class="field" name="outOf" inputmode="decimal" placeholder="Out of" aria-label="Out of" required></div>
+          <div class="gr-add-row">${g.weighted ? `<select class="field" name="cat" aria-label="Category">${catOpts}</select>` : `<span class="grow"></span>`}
+            <button class="ak-solid" type="submit">Add</button></div>
+          <span class="gr-note">Leave the score empty for something still to come.</span>
+        </form>
+        <section class="ak-card gr-weights">
+          ${g.weighted ? `${kLabel("Grading weights")}
+            <div class="gr-wlist">${g.cats.map(c => `<span class="ak-chip sm ink">${esc(c.label)} ${pts(c.w)}%</span>`).join("")}</div>
+            ${weightSource(course)}
+            ${Math.abs(g.weightSum - 100) > 0.01 ? `<span class="gr-note warn">These add up to ${pts(g.weightSum)}%, so each is scaled to fit.</span>` : ""}`
+          : `${kLabel("No grading weights yet")}<span class="gr-note">Grading on total points for now. Scan the syllabus, or type the weights in.</span>`}
+          <span class="gr-sep"></span>
+          <span class="gr-cuth">Letter cutoffs</span>
+          <div class="gr-cutl">${LETTERS.map(L => `<span><b>${L}</b>${pts(g.cut[L])}%</span>`).join("")}</div>
+          <div class="gr-wacts"><button type="button" class="ak-ghost sm" id="gr-editw">${svg("pencil")}${g.weighted ? "Edit weights" : "Add weights"}</button>${g.weighted ? "" : `<a class="ak-ghost sm" href="#syllabus">Scan syllabus</a>`}</div>
+        </section>
+      </div>
+    </div>`;
 
   root.querySelectorAll("[data-target]").forEach(b => b.onclick = () => { target = b.dataset.target; render(); });
+  root.querySelectorAll("[data-cat]").forEach(b => b.onclick = () => { const c = g.cats.find(x => x.label === b.dataset.cat); openCats.set(course.id + "|" + c.label, !catOpen(c)); render(); });
   const f = $("#gr-add");
   f.onsubmit = async e => {
     e.preventDefault();
@@ -514,14 +586,16 @@ function loadCss() {
 }
 async function mount(el, ctx) {
   ctx0 = ctx; root = el; loadCss();
-  el.classList.add("ap");
-  el.innerHTML = `<div class="ap-bar"><button class="ap-home" id="gr-home" data-home aria-label="Home">${svg("chevronLeft")}Home</button>
-    <button class="ap-home" id="gr-back" aria-label="All classes" hidden>${svg("chevronLeft")}Classes</button>
-    <span class="ap-title" id="gr-title">Grades</span><span class="ap-spacer"></span>
-    <button class="icon-btn" id="gr-set" aria-label="Grading weights" hidden>${svg("settings")}</button></div>
-    <div class="ap-scroll"><div class="ap-body" id="gr-body"></div></div>`;
+  kit(el); el.classList.add("gr");
+  el.innerHTML = `${appBar({ id: "grades", name: "Grades", statusId: "gr-status", moreId: "gr-more", homeId: "gr-home" })}
+    <div class="ap-scroll"><div class="ap-body" id="gr-body"><div class="gr-cols"><aside class="gr-side" id="gr-side"></aside><div class="gr-main" id="gr-main"></div></div></div></div>`;
+  $("#gr-home").insertAdjacentHTML("afterend", `<button class="ak-back gr-back" id="gr-back" aria-label="All classes">${svg("chevronLeft")}<span>Classes</span></button>`);
   $("#gr-back").onclick = () => { openId = null; setRoute(); render(); };
-  $("#gr-set").onclick = () => { const b = $("#gr-editw"); if (b) b.click(); };
+  $("#gr-more").onclick = e => popMenu(e.currentTarget, [
+    shownCourse && { label: `${shownCourse.code} grading weights`, icon: "pencil", run: () => $("#gr-editw")?.click() },
+    { label: "Add a class not in Schedule", icon: "plus", run: () => { if (!wide()) { openId = null; setRoute(); render().then(() => { const d = $(".gr-addclass"); if (d) { d.open = true; $("#gr-newcode").focus(); } }); return; } const d = $(".gr-addclass"); if (d) { d.open = true; $("#gr-newcode").focus(); } } },
+    { label: "Scan a syllabus", icon: "scanText", run: () => { location.hash = "#syllabus"; } },
+  ]);
   store.onChange(ch => { if ((ch.app === APP || ch.app === "courses") && ch.source === "remote" && ctx.isActive()) render(); });
 }
 async function show(arg) {
