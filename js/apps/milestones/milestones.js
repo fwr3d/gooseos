@@ -9,12 +9,14 @@
 //   Shaky practice questions share one "again" step per questions doc, { kind: "again", topic, ref: "qs:<doc id>", keys: [question keys] }.
 //   (Older plans may have one step per question, ref "q:<doc id>:<key>"; those get folded into the shared step.)
 //   A step that sat on a Schedule break and was moved has offBreak: "<break name>"; one you dated yourself has pinned: true and isn't moved.
+//   A step moved to a free evening (missed, or a crowded night) has movedFrom (its old date) and movedAt.
 // Each unfinished step is shared with Reminders and Today through agenda().
 import * as store from "../../store.js";
 import { svg } from "../../icons.js";
 import { dueLabel, toLocalInput } from "../deadlines/parse.js";
 import { knownCourses, courseColor } from "../deadlines/deadlines.js";
 import { TEMPLATES, DAY_NAMES, DEFAULT_BLOCKED, buildPlan, replan, shakyReviewDate, offBreaks } from "./plan.js";
+import { respace, balance, offDays } from "./spacing.js";
 import * as files from "../../files.js";
 import * as sync from "../../sync.js";
 import { openViewer, viewFile } from "../../viewer.js";
@@ -53,8 +55,35 @@ export async function loadMilestones() {
   const list = (await store.list(APP)).map(r => ({ id: r.id, ...r.data })).filter(m => m && Array.isArray(m.steps));
   const breaks = await loadBreaks();
   for (const m of list) { await followDeadline(m); await followBreaks(m, breaks); }
+  await spaceOut(list, breaks);
   return list;
 }
+
+/* ---------- spacing steps out across milestones (spacing.js) ---------- */
+let lastMoved = { missed: 0, busy: 0 };
+/** When your classes end each day, and the days off. */
+async function spaceCtx(breaks) {
+  let sch = null, courses = [], sem = {};
+  try { sch = await import("../schedule/schedule.js"); [courses, sem] = await Promise.all([sch.loadCourses(), sch.loadSemester()]); } catch (e) { sch = null; }
+  return { off: offDays(breaks), classEnd: d => sch ? Math.max(0, ...sch.meetingsOn(courses, sem, d).map(x => (x.end - d) / 60e3)) : 0 };
+}
+/** Missed steps roll forward and crowded evenings thin out; saves what changed. */
+async function spaceOut(list, breaks) {
+  const r = balance(list, Date.now(), await spaceCtx(breaks));
+  for (const id of r.changed) await save(list.find(m => m.id === id));
+  lastMoved = { missed: lastMoved.missed + r.missed, busy: lastMoved.busy + r.busy };
+}
+/** Every milestone (already balanced) plus the spacing context, for placing new steps. */
+async function spacing() {
+  const breaks = await loadBreaks();
+  return { all: await loadMilestones(), ctx: await spaceCtx(breaks) };
+}
+function movedToast() {
+  const { missed, busy } = lastMoved; lastMoved = { missed: 0, busy: 0 };
+  const parts = [missed ? `${missed} step${missed === 1 ? "" : "s"} you missed` : "", busy ? `${busy} from busy evenings` : ""].filter(Boolean);
+  if (parts.length && ctx0) ctx0.toast(`Moved ${parts.join(" and ")} to free evenings.`);
+}
+const shortDay = t => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
 /** Breaks and days off from Schedule's semester. */
 async function loadBreaks() {
@@ -144,6 +173,7 @@ async function renderList() {
   $("#ms-title").textContent = "Milestones";
   $("#ms-back").hidden = true; root.querySelector("[data-home]").hidden = false;
   const all = (await loadMilestones()).sort((a, b) => a.due - b.due);
+  movedToast();
   const active = all.filter(isOpen), finished = all.filter(m => !isOpen(m));
   let html = "";
   if (!all.length) html = `<div class="ap-card"><div class="ap-empty"><b>Break big things into small steps</b>Pick a project, paper, exam or presentation, give it a due date, and GooseOS spaces the steps out for you, skipping Fridays and Saturdays.<div style="margin-top:14px"><button class="pill-btn" data-act="new">New milestone</button></div></div></div>`;
@@ -153,10 +183,12 @@ async function renderList() {
 }
 
 async function renderDetail(id) {
+  await loadMilestones();   // rolls missed steps forward and thins out busy evenings first
   const raw = await store.get(APP, id);
   if (!raw) { ctx0.toast("That milestone isn't here anymore."); return renderList(); }
   const m = await followDeadline({ id, ...raw });
   const movedOff = await followBreaks(m, await loadBreaks());
+  if (!movedOff.length) movedToast();
   if (movedOff.length) ctx0.toast(`Moved ${movedOff.length === 1 ? "a step" : `${movedOff.length} steps`} off ${[...new Set(movedOff.map(x => x.label))].join(" and ")}.`);
   if (current !== id) { sel = null; openDoc = null; expanded = false; addOpen = false; }
   current = id;
@@ -189,7 +221,7 @@ async function renderDetail(id) {
     const ask = (s.kind === "study" || s.kind === "quiz") && s.done && !s.rating;
     const rated = s.rating ? `<button class="ms-tag ${s.rating === "good" ? "green" : "warm"}" data-act="rate-clear" title="Change how it went">${s.rating === "good" ? "got it" : "shaky"}</button>` : "";
     const hasAtt = onStep(s.id).length + docsOn(s.id).length > 0, pdf = onStep(s.id).find(files.isPdf);
-    const when = s.done ? "" : `<span class="ms-when${late ? " late" : ""}">${esc(dayLabel(s.date))}<span class="ms-len"> · ${esc(lenLabel(s.estMin || 45))}</span>${late ? " · late" : ""}${s.offBreak ? `<span class="ms-moved"> · moved off ${esc(s.offBreak)}</span>` : ""}</span>`;
+    const when = s.done ? "" : `<span class="ms-when${late ? " late" : ""}">${esc(dayLabel(s.date))}<span class="ms-len"> · ${esc(lenLabel(s.estMin || 45))}</span>${late ? " · late" : ""}${s.offBreak ? `<span class="ms-moved"> · moved off ${esc(s.offBreak)}</span>` : s.movedFrom && now - (s.movedAt || 0) < 3 * 864e5 ? `<span class="ms-moved"> · moved from ${esc(shortDay(s.movedFrom))}</span>` : ""}</span>`;
     return `<div class="ms-step ${s.done ? "done" : ""} ${ask ? "ask" : ""} ${isSel ? "sel" : ""}" data-sid="${s.id}">
       <button class="ms-chk" data-act="toggle" aria-label="${s.done ? "Mark not done" : "Mark done"}">${svg(s.done ? "circleCheck" : "circle")}</button>
       <div class="grow"><span class="ms-ttl">${esc(s.title)}</span>${when}
@@ -459,8 +491,10 @@ async function openSheet({ edit, prefill = {} } = {}) {
   let template = startTpl, blocked = [...(m.blockedDays || DEFAULT_BLOCKED)];
   let mine = await loadTemplates();
   const breaks = await loadBreaks();
-  /** A fresh plan, with steps that land on a break moved off it. */
-  const plan = (tpl, from, due, bl, o) => offBreaks(buildPlan(tpl, from, due, bl, o), from, due, breaks, bl).steps.sort((a, b) => a.date - b.date);
+  const space = await spacing();
+  /** A fresh plan, off breaks and fitted around your other milestones' evenings. */
+  const fit = (due, bl, steps, from = Date.now()) => respace({ id: edit ? edit.id : "", due, blockedDays: bl, steps }, space.all, from, space.ctx).steps;
+  const plan = (tpl, from, due, bl, o) => fit(due, bl, offBreaks(buildPlan(tpl, from, due, bl, o), from, due, breaks, bl).steps, from).sort((a, b) => a.date - b.date);
   const openCount = edit ? edit.steps.filter(s => !s.done).length : 0;
   const mineOf = k => mine.find(t => `u:${t.id}` === k);
   const back = document.createElement("div"); back.className = "ap-back";
@@ -562,7 +596,7 @@ async function openSheet({ edit, prefill = {} } = {}) {
         close(); renderDetail(edit.id); ctx0.toast(`Switched to ${own ? own.name : TEMPLATES[template]?.label || "your list"}: ${fresh.length} new step${fresh.length === 1 ? "" : "s"}.`); return;
       }
       const changed = due !== edit.due || blocked.join() !== (edit.blockedDays || []).join();
-      const steps = changed ? offBreaks(replan(edit.steps, Date.now(), due, blocked), Date.now(), due, breaks, blocked).steps : edit.steps;
+      const steps = changed ? fit(due, blocked, offBreaks(replan(edit.steps, Date.now(), due, blocked), Date.now(), due, breaks, blocked).steps) : edit.steps;
       await save({ ...edit, title, course, due, blockedDays: blocked, steps });
       close(); renderDetail(edit.id); return;
     }
@@ -831,8 +865,9 @@ async function mount(el, ctx) {
       await update(id, m => ({ ...m, steps: m.steps.map(s => ({ ...s, done: true })) }));
       ctx0.toast("Marked every step done."); renderDetail(id);
     } else if (act === "replan") {
-      await update(id, m => ({ ...m, steps: replan(m.steps, Date.now(), m.due, m.blockedDays || DEFAULT_BLOCKED) }));
-      ctx0.toast("Re-planned from today."); renderDetail(id);
+      const space = await spacing();
+      await update(id, m => ({ ...m, steps: respace(m, space.all, Date.now(), space.ctx, { mode: "spread", force: m.steps.filter(s => s.pinned).map(s => s.id) }).steps }));
+      ctx0.toast("Spread out from today, around your other milestones."); renderDetail(id);
     } else if (act === "save-tpl") {
       const raw = await store.get(APP, id);
       openCreator(root, { prefill: { name: tplLabel(raw) === "Custom" ? raw.title : `My ${tplLabel(raw).toLowerCase()}`, steps: stepsFromPlan({ id, ...raw }) }, toast: ctx0.toast });
@@ -868,15 +903,18 @@ async function mount(el, ctx) {
     e.preventDefault();
     const inp = e.target.querySelector("input"), title = inp.value.trim(); if (!title) return;
     const id = current;
-    let when = null;
+    let when = null, moved = 0;
+    const space = await spacing();
     await update(id, m => {
-      const d = new Date(m.due); d.setDate(d.getDate() - 1); d.setHours(20, 0, 0, 0);
-      const date = Math.max(Math.min(+d, m.due - 3600e3), Date.now() + 30 * 60e3);
-      when = Math.min(date, m.due);
-      return { ...m, steps: [...m.steps, { id: "s" + uid(), title, date: when, estMin: 45, done: false }] };
+      const step = { id: "s" + uid(), title, date: m.due, estMin: 45, done: false };
+      if (m.due < Date.now() + 3600e3) { when = step.date = Math.max(Date.now(), m.due - 3600e3); return { ...m, steps: [...m.steps, step] }; }
+      // the new step goes last, and the open steps spread out to make room for it
+      const r = respace({ ...m, steps: [...m.steps, step] }, space.all, Date.now(), space.ctx, { mode: "spread" });
+      when = r.steps.find(s => s.id === step.id).date; moved = r.moved - 1;
+      return { ...m, steps: r.steps };
     });
     addOpen = true; renderDetail(id);
-    if (when) ctx0.toast(`Added for ${dueLabel(when)}. Use its calendar icon to move it.`);
+    if (when) ctx0.toast(`Added for ${dueLabel(when)}${moved > 0 ? `, with the other steps spaced out around it` : ""}.`);
   });
   const refreshFileLines = async () => {
     if (!current || !ws) return;
