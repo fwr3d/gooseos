@@ -100,6 +100,40 @@ export const svg = (name, cls = "") => both(name, cls, HAND_UI[name] || HAND[nam
 /** App-tile icon: the bigger tile drawing when there is one. */
 export const appSvg = (name, cls = "") => both(name, `ic-app ${cls}`, HAND[name] || HAND_UI[name]);
 
+/* ---------- home screen app icons ----------
+   One glyph per app: two filled shapes (a, b) on a 48x48 grid, fill-rule evenodd.
+   Halo: off-white circle, dark glyph, shape b in the app's data color, and a progress ring.
+   Cutout: solid circle in the data color with the glyph punched out, for an app that needs you. */
+export const GLYPHS = {
+  today: { a: "M11 31a13 13 0 0 1 26 0zM22.5 8h3v6h-3zM9.3 15.4l2.1-2.1 4.2 4.2-2.1 2.1zM36.6 13.3l2.1 2.1-4.2 4.2-2.1-2.1z", b: "M6 34h36v4H6z" },
+  deadlines: { a: "M24 9a15 15 0 1 0 0 30a15 15 0 1 0 0-30zM24 13a11 11 0 1 1 0 22a11 11 0 1 1 0-22z", b: "M24 24V15A9 9 0 0 1 31.8 28.5Z" },
+  milestones: { a: "M13 7h3.5v34H13z", b: "M16.5 9H37l-5 7 5 7H16.5z" },
+  schedule: { a: "M10 10h28a3 3 0 0 1 3 3v24a3 3 0 0 1-3 3H10a3 3 0 0 1-3-3V13a3 3 0 0 1 3-3zM11 19v17h26V19z", b: "M14 22h10v5H14zM24 29h10v5H24z" },
+  syllabus: { a: "M5 12c6-2 12-1 17.5 2v25C17 36 11 35 5 37zM25.5 14c5.5-3 11.5-4 17.5-2v25c-6-2-12-1-17.5 2z", b: "M33 9h5v13l-2.5-2-2.5 2z" },
+  reminders: { a: "M24 7c-7 0-11 5-11 12v8l-4 6h30l-4-6v-8c0-7-4-12-11-12z", b: "M19.5 35.5a4.5 4.5 0 0 0 9 0z" },
+  wallet: { a: "M10 13h28a3 3 0 0 1 3 3v19a3 3 0 0 1-3 3H10a3 3 0 0 1-3-3V16a3 3 0 0 1 3-3z", b: "M29 21h12v9H29a4.5 4.5 0 0 1 0-9zM12 8h19l2 5H12z" },
+  reset: { a: "M33.64 13.51A15 15 0 1 1 14.36 13.51L17.25 16.96A10.5 10.5 0 1 0 30.75 16.96Z", b: "M11.6 10.2L21.2 10.7L20 20.2Z" },
+  grades: { a: "M10 26h7v13h-7zM20.5 18h7v21h-7z", b: "M31 9h7v30h-7z" },
+  transfer: { a: "M8 13h22V8l10 8-10 8v-5H8z", b: "M40 29H18v-5L8 32l10 8v-5h22z" },
+  pdf: { a: "M12 6h17l9 9v27H12z", b: "M29 6v9h9zM17 23h16v3H17zM17 30h11v3H17z" },
+  code: { a: "M18 13l3 3-8 8 8 8-3 3L7 24zM30 13l-3 3 8 8-8 8 3 3 11-11z", b: "M26.5 9h4l-9 30h-4z" },
+  whiteboard: { a: "M6 9h36v26H6zM9.5 12.5v19h29v-19zM14.5 35h3.5l-3 7h-3.5zM30 35h3.5l3 7H33z", b: "M13 27l7-7 5 5 9-9 2.2 2.2L25 29.4l-5-5-4.8 4.8z" },
+  settings: { a: "M8 14h32v3.5H8zM8 30.5h32V34H8z", b: "M18 9.75a6 6 0 1 0 0 12a6 6 0 1 0 0-12zM30 26.25a6 6 0 1 0 0 12a6 6 0 1 0 0-12z" },
+};
+/** Each app's data color: due orange, class blue, money green, plans purple, tools ink. */
+export const KIND = { today: "blue", deadlines: "orange", milestones: "purple", schedule: "blue", syllabus: "blue", reminders: "purple", wallet: "green", reset: "purple", grades: "ink", transfer: "ink", pdf: "ink", code: "ink", whiteboard: "ink", settings: "ink" };
+const RING = 2 * Math.PI * 51;
+/** The round home icon. ring: 0..1 progress (or null for none), urgent: switch to the Cutout look. */
+export function appIcon(id, { ring = null, urgent = false } = {}) {
+  const g = GLYPHS[id] || GLYPHS.settings, k = KIND[id] || "ink";
+  const hasRing = !urgent && typeof ring === "number" && isFinite(ring);
+  const p = hasRing ? Math.max(0, Math.min(1, ring)) : 0;
+  return `<span class="hi${hasRing ? " has-ring" : ""}" data-k="${k}" data-s="${urgent ? "cutout" : "halo"}">`
+    + `<svg class="hg" viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="${g.a}" fill-rule="evenodd"/><path class="gb" d="${g.b}" fill-rule="evenodd"/></svg>`
+    + (hasRing ? `<svg class="hr" viewBox="0 0 108 108" aria-hidden="true"><circle cx="54" cy="54" r="51"/>${p > 0 ? `<circle class="hp" cx="54" cy="54" r="51" stroke-dasharray="${(p * RING).toFixed(1)} 400" transform="rotate(-90 54 54)"/>` : ""}</svg>` : "")
+    + `</span>`;
+}
+
 import { HAND } from "./hand-icons.js";
 import { HAND_UI } from "./hand-ui.js";
 import { LINE } from "./line-icons.js";

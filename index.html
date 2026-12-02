@@ -17,23 +17,24 @@
   <meta name="apple-mobile-web-app-title" content="GooseOS">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Caveat:wght@500&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Geist:wght@300;400;500;600&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Caveat:wght@500&display=swap">
   <link rel="stylesheet" href="css/styles.css">
   <script type="module" src="js/main.js"></script>
 </head>
 <body>
 
 <div id="home">
-  <div class="wall" aria-hidden="true"></div>
-  <main class="screen">
-    <header class="clock">
-      <div class="time" id="time"></div>
-      <div class="date" id="date"></div>
+  <main class="hm">
+    <header class="hm-head">
+      <div>
+        <div class="hm-date" id="hm-date"></div>
+        <h1 class="hm-title" id="hm-title">Today</h1>
+      </div>
+      <nav class="hm-tabs" id="hm-tabs" aria-label="Pages"></nav>
     </header>
 
-    <section class="small-widgets" id="small-widgets" aria-label="Widgets"></section>
-    <nav class="apps" id="apps" aria-label="Apps"></nav>
-    <button class="widget h-wide wide" id="wide-widget" hidden></button>
+    <section class="hm-apps" id="hm-apps" aria-label="Apps"></section>
+    <section class="hm-widgets" id="hm-widgets" aria-label="Widgets"></section>
 
     <div class="install surface" id="install" hidden>
       <img src="icons/apple-touch-icon.png" alt="" width="36" height="36">
@@ -41,8 +42,17 @@
       <button class="pill-btn" id="install-btn" hidden>Install</button>
       <button class="icon-btn" id="install-dismiss" aria-label="Dismiss"></button>
     </div>
+
+    <footer class="hm-foot">
+      <div class="hm-dock" id="hm-dock">
+        <button class="hm-dk" data-quick aria-label="Search or add"><svg data-nav="search"></svg></button>
+        <button class="hm-dk" id="hm-prev" aria-label="Previous page"><svg data-nav="prev"></svg></button>
+        <span class="hm-dots" id="hm-dots" aria-hidden="true"></span>
+        <button class="hm-dk" id="hm-next" aria-label="Next page"><svg data-nav="next"></svg></button>
+        <button class="hm-dk" data-open="settings" aria-label="Settings"><svg data-nav="settings"></svg></button>
+      </div>
+    </footer>
   </main>
-  <nav class="dock" id="dock" aria-label="Dock"></nav>
 </div>
 
 <div id="views"></div>

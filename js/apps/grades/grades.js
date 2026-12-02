@@ -530,5 +530,14 @@ async function show(arg) {
 }
 
 // exported for tests
+/** Each class's letter right now, and a 4.0 GPA from those letters (credits weigh in when a class has them). */
+export async function standing() {
+  const { courses, items, settings } = await loadAll();
+  const list = courses.map(c => grade(c, items, cutoffsOf(settings, c.id))).filter(g => g.letter);
+  const pts = { A: 4, B: 3, C: 2, D: 1, F: 0 };
+  const w = g => +g.course.credits > 0 ? +g.course.credits : 1;
+  const tw = list.reduce((n, g) => n + w(g), 0);
+  return { list, gpa: tw ? list.reduce((n, g) => n + pts[g.letter] * w(g), 0) / tw : null };
+}
 export { grade, letterOf, drops, needOnItem, DEFAULT_CUTOFFS };
 export default { id: APP, name: "Grades", icon: "calculator", tint: "violet", mount, show, summary };

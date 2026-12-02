@@ -1,4 +1,4 @@
-// The GooseOS shell: home screen (clock, widgets, app grid, dock), opening and
+// The GooseOS shell: home screen (pages of apps, see home.js), opening and
 // closing apps, install tips, offline support and the Settings sheet.
 import apps from "./apps/index.js";
 import * as store from "./store.js";
@@ -7,7 +7,7 @@ import { svg, appSvg, tile } from "./icons.js";
 import * as capture from "./capture.js";
 import * as feed from "./feed.js";
 import * as files from "./files.js";
-import { renderHome as drawHome, pickerHtml, wirePicker } from "./home.js";
+import { renderHome as drawHome, clockText } from "./home.js";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -26,8 +26,7 @@ function toast(msg, action) {
 /* ---------- clock ---------- */
 function tick() {
   const n = new Date();
-  $("#time").textContent = n.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }).replace(/\s?[AP]M$/i, "");
-  $("#date").textContent = n.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+  $("#hm-date").textContent = clockText(n);
 }
 
 /* ---------- system app: Settings ---------- */
@@ -38,12 +37,11 @@ const tileStyle = a => tile(a.tint);
 /* ---------- home (layout lives in home.js) ---------- */
 let syncState = { status: "off" };
 const SYNC_TEXT = { off: "Saved on this device", "signed-out": "Tap to turn on sync", syncing: "Syncing…", synced: "Synced", offline: "Offline · will sync later", error: "Sync problem · tap" };
-const SYNC_DOT = { synced: "ok", syncing: "busy", offline: "busy", error: "err" };
 async function renderHome() {
-  await drawHome({ settingsApp: SETTINGS, syncState, syncText: SYNC_TEXT[syncState.status] || "", syncDot: SYNC_DOT[syncState.status] || "" });
+  await drawHome();
 }
 let goT = null;
-function renderGooseWidget() { if (current) return; clearTimeout(goT); goT = setTimeout(renderHome, 200); }
+function redrawHomeSoon() { if (current) return; clearTimeout(goT); goT = setTimeout(renderHome, 200); }
 
 /* ---------- opening and closing apps ---------- */
 const views = new Map();
@@ -204,17 +202,13 @@ function refreshSyncRows() {
 
 let settingsRun = 0;
 async function drawSettings() {
-  const run = ++settingsRun;
-  // load the widget picker first so the sheet appears complete, with no section popping in later
-  const picker = await pickerHtml();
-  if (run !== settingsRun) return;
+  ++settingsRun;
   $("#sheet-title").textContent = "Settings";
   const installRow = standalone ? "" : `<div class="group-h">Install</div><div class="group"><div class="row"><span class="tile-ic" style="${tile("warm")}">${svg("download")}</span><div class="grow"><div class="t">Get GooseOS as an app</div><div class="s">${isIOS ? "In Safari: Share → Add to Home Screen" : deferredPrompt ? "Adds it to your Start menu" : "Use your browser's Install option"}</div></div>${deferredPrompt ? `<button class="pill-btn" id="st-install">Install</button>` : ""}</div></div>`;
   $("#sheet-body").innerHTML = `
     <div class="group-h">Sync</div><div class="group" id="st-sync-group">${syncRowHtml()}</div>
     <div class="group-h">Theme</div><div class="group"><div class="theme-pick" id="st-theme">${THEMES.map(([k, name, sw]) => `<button type="button" data-theme-pick="${k}" aria-pressed="${k === currentTheme()}"><span class="sw">${sw.map(c => `<i style="background:${c}"></i>`).join("")}</span>${name}</button>`).join("")}</div></div>
     <div class="group-h">Icons</div><div class="group"><div class="icon-set" id="st-iconset">${setsHtml()}</div><div class="icon-pick" id="st-icons">${looksHtml()}</div></div>
-    <div id="st-home">${picker}</div>
     ${installRow}
     ${hiddenRows()}
     <div class="group-h">About</div>
@@ -236,9 +230,6 @@ async function drawSettings() {
     setIcons(b.dataset.iconsPick);
     $("#st-icons").querySelectorAll("[data-icons-pick]").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
   };
-  // pick which widgets the home screen shows
-  // no toast here: it popped up over the middle of the sheet, and the home screen change is already visible behind it
-  wirePicker($("#st-home"), () => renderHome());
 }
 
 let pendingEmail = "";
@@ -291,14 +282,14 @@ document.addEventListener("click", e => { if (e.target.closest("[data-quick]")) 
 
 /* ---------- start ---------- */
 tick(); setInterval(tick, 10000);
-setInterval(() => { if (!current) renderGooseWidget(); }, 5 * 60000);
+setInterval(() => { if (!current) redrawHomeSoon(); }, 5 * 60000);
 store.askPersistent();
 route();
 // background jobs (Reminders' scheduler) run whether or not their view is open
 for (const a of apps) if (a.start) { try { a.start({ store, toast, svg }); } catch (e) { console.error(e); } }
 sync.onStatus(s => {
   syncState = s;
-  if (!current) renderGooseWidget();
+  if (!current) redrawHomeSoon();
   if (!$("#sheet").hidden && $("#sheet-title").textContent === "Settings") refreshSyncRows();
 });
 sync.start();

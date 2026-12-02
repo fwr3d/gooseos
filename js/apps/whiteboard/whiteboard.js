@@ -875,6 +875,14 @@ async function widget(el, ctx) {
   };
   requestAnimationFrame(paint);
 }
+/** Draw a board's strokes into a canvas, fitted, on that board's paper (home screen preview). */
+export function drawThumb(c, b) {
+  const r = c.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  if (!r.width) return false;
+  c.width = Math.round(r.width * d); c.height = Math.round(r.height * d);
+  renderTo(c.getContext("2d"), b.strokes || [], b.bg || "dots", c.width, c.height, 14 * d);
+  return true;
+}
 function timeAgo(t) {
   const s = Math.max(0, (Date.now() - t) / 1000);
   if (s < 60) return "just now";
