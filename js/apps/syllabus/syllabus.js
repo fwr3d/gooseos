@@ -346,6 +346,22 @@ async function mount(el, ctx) {
   await renderStart();
 }
 
-function show() { if (!state.result && root && !$("#sy-text")) renderStart(); }
+/** #syllabus/<file id>: a PDF sent from Transfer (or attached anywhere) gets read straight in. */
+async function show(arg) {
+  if (arg) {
+    const id = decodeURIComponent(arg);
+    history.replaceState(null, "", `${location.pathname}${location.search}#syllabus`);
+    state = { course: "", text: "", fileName: "", pages: 0, semStart: state.semStart, result: null, sel: 0 };
+    await renderStart();
+    const files = await import("../../files.js");
+    try {
+      const meta = await files.get(id); if (!meta) return;
+      const b = await files.blob(id);
+      await readFile(new File([b], meta.name, { type: meta.type || b.type }));
+    } catch (e) { const err = $("#sy-err"); if (err) err.textContent = files.errorText(e); }
+    return;
+  }
+  if (!state.result && root && !$("#sy-text")) renderStart();
+}
 
 export default { id: APP, name: "Syllabus", icon: "scanText", tint: "violet", mount, show };

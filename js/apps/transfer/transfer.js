@@ -11,7 +11,8 @@
 import * as files from "../../files.js";
 import * as sync from "../../sync.js";
 import * as store from "../../store.js";
-import { svg } from "../../icons.js";
+import { svg, appIcon } from "../../icons.js";
+import { kit, appBar, label as kLabel, popMenu } from "../kit.js";
 
 const APP = "transfer", M = 60e3, H = 60 * M, D = 24 * H;
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -27,7 +28,7 @@ const isText = f => /^text\//i.test(f.type || "") || /\.(py|txt|csv|tsv|json|md|
 const CODE_MAX = 2 * 1024 * 1024;
 
 /* ---------- view ---------- */
-let ctx0, root, poll = null, newIds = new Set();
+let ctx0, root, poll = null, newIds = new Set(), filter = "all";
 const $ = s => root.querySelector(s);
 
 async function send(list) {
@@ -41,30 +42,47 @@ async function send(list) {
   render();
 }
 
-function statusText(f) {
-  if (f.error) return { text: files.errorText({ message: f.error }), bad: true };
-  if (!f.uploaded) return fromHere(f) ? { text: sync.signedIn() ? "Uploading…" : "Only on this device (sign in to send)" } : { text: `Waiting for ${f.from} to finish uploading` };
-  return null;
-}
+const extOf = f => (String(f.name || "").match(/\.([a-z0-9]{1,5})$/i) || [, ""])[1].toUpperCase();
+const toneOf = f => files.isPdf(f) ? "orange" : /^(CSV|TSV|XLSX?)$/.test(extOf(f)) ? "green" : isText(f) && !/^(TXT|MD)$/.test(extOf(f)) ? "blue" : "";
+const goBtn = (act, app, text) => `<button class="tr-go-b" data-act="${act}"><span class="ak-dot">${appIcon(app)}</span>${text}</button>`;
 
 function rowHtml(f) {
-  const st = statusText(f), isNew = newIds.has(f.id);
+  const isNew = newIds.has(f.id);
   const left = f.expires && !f.pinned ? Math.max(0, Math.ceil((f.expires - Date.now()) / D)) : null;
   const meta = [fromHere(f) ? "From this device" : `From ${f.from}`, ago(f.created), files.sizeText(f.size), f.pinned ? "Pinned" : left !== null ? `deletes in ${left}d` : ""].filter(Boolean).join(" · ");
-  return `<div class="ap-row tr-row ${isNew ? "new" : ""}" data-id="${esc(f.id)}">
-    <span class="tr-thumb" data-thumb="${files.isImage(f) ? esc(f.id) : ""}">${svg(iconFor(f))}</span>
-    <div class="grow tr-main"><button class="tr-open" data-act="open"><span class="t">${esc(f.name)}${isNew ? ` <span class="ap-pill good">new</span>` : ""}</span>
-      <span class="s ${st && st.bad ? "bad" : ""}">${esc(st ? st.text : meta)}</span></button>
-      <span class="tr-go">
-        ${files.isPdf(f) ? `<button class="tr-chip" data-act="markup">${svg("filePen")}Mark up</button>` : ""}
-        <button class="tr-chip" data-act="attach">${svg("paperclip")}Attach to a step</button>
-        ${isText(f) && f.size <= CODE_MAX ? `<button class="tr-chip" data-act="code">${svg("code")}Use in Code</button>` : ""}
-      </span></div>
-    <button class="icon-btn" data-act="pin" aria-label="${f.pinned ? "Unpin" : "Pin, keep it"}" title="${f.pinned ? "Unpin" : "Pin: keep it past 7 days"}" aria-pressed="${!!f.pinned}">${svg("pin")}</button>
-    <button class="icon-btn" data-act="save" aria-label="Download" title="Download">${svg("download")}</button>
-    <button class="icon-btn" data-act="del" aria-label="Delete" title="Delete">${svg("trash2")}</button>
+  const sending = !f.uploaded && !f.error && fromHere(f) && sync.signedIn();
+  const waiting = !f.uploaded && !f.error && !fromHere(f);
+  const local = !f.uploaded && !f.error && fromHere(f) && !sync.signedIn();
+  const sub = f.error ? `<span class="s bad">${esc(files.errorText({ message: f.error }))}</span>`
+    : sending ? `<span class="s">Uploading… · ${esc(files.sizeText(f.size))}</span>`
+    : waiting ? `<span class="s">Waiting for ${esc(f.from)} to finish uploading</span>`
+    : local ? `<span class="s">Only on this device · sign in to send · ${esc(files.sizeText(f.size))}</span>`
+    : `<span class="s">${esc(meta)}</span>`;
+  const ext = extOf(f);
+  return `<div class="tr-row ${isNew ? "new" : ""}" data-id="${esc(f.id)}">
+    <span class="tr-thumb" data-thumb="${files.isImage(f) ? esc(f.id) : ""}">${svg(iconFor(f))}${ext && !files.isImage(f) ? `<b class="${toneOf(f)}">${esc(ext)}</b>` : ""}</span>
+    <div class="tr-main"><button class="tr-open" data-act="open"><span class="t"><span class="nm">${esc(f.name)}</span>${isNew ? `<span class="ak-chip green sm">new</span>` : ""}</span>${sub}</button>
+      ${sending || waiting ? `<span class="tr-prog${waiting ? " wait" : ""}" role="progressbar" aria-label="${sending ? "Uploading" : "Waiting for the other device"}"><i></i></span>`
+      : `<span class="tr-go">
+        ${files.isPdf(f) ? goBtn("markup", "pdf", "Mark up") + goBtn("scan", "syllabus", "Scan syllabus") : ""}
+        ${isText(f) && f.size <= CODE_MAX ? goBtn("code", "code", "Use in Code") : ""}
+        ${goBtn("attach", "milestones", "Attach to a step")}
+      </span>`}
+    </div>
+    ${sending ? `<button class="tr-ib" data-act="del" aria-label="Cancel upload" title="Cancel upload">${svg("x")}</button>`
+    : `<button class="tr-ib" data-act="pin" aria-label="${f.pinned ? "Unpin" : "Pin, keep it"}" title="${f.pinned ? "Unpin" : "Pin: keep it past 7 days"}" aria-pressed="${!!f.pinned}">${svg("pin")}</button>
+    <button class="tr-ib tr-dl" data-act="save" aria-label="Download" title="Download">${svg("download")}</button>
+    <button class="tr-ib" data-act="del" aria-label="Delete" title="Delete">${svg("trash2")}</button>`}
   </div>`;
 }
+
+/** Devices this account has sent from, newest first, this one on top. */
+function devicesOf(all) {
+  const me = files.deviceName(), map = new Map([[me, { name: me, last: 0, n: 0 }]]);
+  for (const f of all) { const d = map.get(f.from) || { name: f.from, last: 0, n: 0 }; d.last = Math.max(d.last, f.created || 0); d.n++; map.set(f.from, d); }
+  return [...map.values()].sort((a, b) => (b.name === me) - (a.name === me) || b.last - a.last);
+}
+const devIcon = n => /iphone|android|phone/i.test(n) ? "phone" : /ipad|tablet/i.test(n) ? "tablet" : "laptop";
 
 import { latest } from "../../latest.js";
 const render = latest(renderNow);
@@ -73,26 +91,63 @@ async function renderNow() {
   const s = seen();
   // new = not seen on this device before this visit; stays tagged until you leave Transfer
   for (const f of all) if (!fromHere(f) && !s.has(f.id)) newIds.add(f.id);
-  const signed = sync.signedIn();
-  $("#tr-body").innerHTML = `
-    ${!sync.enabled ? `<div class="ap-card pad tr-warn"><b>Sync is off</b><span>Transfer needs sync to reach your other devices. Files you add stay on this device.</span></div>`
-      : !signed ? `<div class="ap-card pad tr-warn"><b>Sign in to send files</b><span>Your phone and laptop both need to be signed in to the same account.</span><button class="pill-btn secondary" data-open="settings" style="align-self:flex-start">Sign in</button></div>` : ""}
-    <label class="ap-card tr-drop" id="tr-drop" tabindex="0">
-      <input type="file" id="tr-pick" multiple hidden>
-      <span class="tr-drop-ic">${svg("upload")}</span>
-      <b>Drop files here, or tap to choose</b>
-      <span>You can also paste a screenshot with Ctrl+V. Up to 50 MB each.</span>
-    </label>
-    <section class="ap-sec"><h3>Files<span class="n">${all.length}</span></h3>
-      ${all.length ? `<div class="ap-card">${all.map(rowHtml).join("")}</div>`
-        : `<div class="ap-card"><div class="ap-empty"><b>Nothing here yet</b>Add a file on one device and it shows up on the other. Files delete themselves after ${files.TRANSFER_DAYS} days unless you pin them.</div></div>`}
+  const signed = sync.signedIn(), me = files.deviceName();
+  const devs = devicesOf(all), others = devs.filter(d => d.name !== me);
+
+  // header chip
+  const fresh = all.filter(f => newIds.has(f.id));
+  const by = [...new Set(fresh.map(f => f.from))];
+  const st = $("#tr-status");
+  st.innerHTML = !sync.enabled ? `<i style="background:var(--k-faint)"></i>Only on this device`
+    : !signed ? `<i style="background:var(--k-orange)"></i>Sign in to send files`
+    : `<i style="background:var(--k-green)"></i>Synced${fresh.length ? ` · <b>${fresh.length} new from ${esc(by.length === 1 ? by[0] : "your devices")}</b>` : ""}`;
+
+  const filters = [["all", "All"], ...others.map(d => ["from:" + d.name, `From ${d.name}`]), ...(others.length ? [["here", "From this device"]] : []), ["pinned", "Pinned"]];
+  if (!filters.some(x => x[0] === filter)) filter = "all";
+  const shown = all.filter(f => filter === "all" ? true : filter === "here" ? fromHere(f) : filter === "pinned" ? f.pinned : f.from === filter.slice(5));
+
+  $("#tr-body").innerHTML = `<div class="tr-cols">
+    <div class="tr-left">
+      ${!sync.enabled ? `<div class="ak-card tr-warn"><b>Sync is off</b><span>Transfer needs sync to reach your other devices. Files you add stay on this device.</span></div>`
+        : !signed ? `<div class="ak-card tr-warn"><b>Sign in to send files</b><span>Your phone and laptop both need to be signed in to the same account.</span><button class="ak-ghost sm" data-open="settings">Sign in</button></div>` : ""}
+      <section class="ap-card tr-dropcard"><label class="tr-drop" id="tr-drop" tabindex="0">
+        <input type="file" id="tr-pick" multiple hidden>
+        <span class="tr-drop-ic">${svg("upload")}</span>
+        <b>Drop files here</b>
+        <span class="tr-drop-s">They show up on your other devices a few seconds later. Paste a screenshot with Ctrl+V.</span>
+        <span class="ak-solid">Choose files</span>
+        <span class="tr-drop-max">Up to 50 MB each</span>
+      </label></section>
+      <section class="ak-card tr-devs">
+        ${kLabel("Your devices")}
+        ${devs.map(d => `<div class="tr-dev"><span class="tr-dev-ic">${devSvg(devIcon(d.name))}</span><span class="grow"><b>${esc(d.name)}${d.name === me ? `<span> · this device</span>` : ""}</b>
+          <span class="s">${d.name === me ? `<i class="${signed ? "on" : ""}"></i>${signed ? "Online" : sync.enabled ? "Signed out" : "Sync off"}` : `<i class="${Date.now() - d.last < 10 * M ? "on" : ""}"></i>Last sent a file ${ago(d.last)}`}</span></span></div>`).join("")}
+        ${others.length ? "" : `<span class="tr-hint">Open GooseOS on your phone, signed in to the same account, and it shows up here.</span>`}
+        <span class="tr-keep">${svg("clock")}<span>Files delete themselves after ${files.TRANSFER_DAYS} days. Pin one to keep it.</span></span>
+      </section>
+    </div>
+    <section class="ap-card tr-files">
+      <div class="tr-fhead"><span class="tr-flabel">Files · ${all.length}</span>
+        <span class="tr-filters" role="group" aria-label="Show">${filters.map(([k, t]) => `<button data-filter="${esc(k)}" aria-pressed="${filter === k}">${esc(t)}</button>`).join("")}</span></div>
+      ${shown.length ? `<div class="tr-list">${shown.map(rowHtml).join("")}</div>`
+        : all.length ? `<div class="ap-empty"><b>Nothing here</b>No files match this filter.</div>`
+        : `<div class="ap-empty"><b>Nothing here yet</b>Add a file on one device and it shows up on the other. Files delete themselves after ${files.TRANSFER_DAYS} days unless you pin them.</div>`}
     </section>
-    <p class="ap-hint">This device is “${esc(files.deviceName())}”. Files stay private to your account.</p>`;
+  </div>`;
   $("#tr-pick").onchange = e => { send(e.target.files); e.target.value = ""; };
+  root.querySelectorAll("[data-filter]").forEach(b => b.onclick = () => { filter = b.dataset.filter; render(); });
   loadThumbs();
   // seen once shown; the "new" tags stay until you leave
   markSeen([...newIds]);
 }
+
+// small device glyphs (kept here: they're only drawn in this card)
+const DEV = {
+  laptop: '<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>',
+  phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+  tablet: '<rect x="4.5" y="2.5" width="15" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+};
+const devSvg = k => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${DEV[k]}</svg>`;
 
 async function loadThumbs() {
   for (const el of root.querySelectorAll("[data-thumb]")) {
@@ -107,30 +162,41 @@ async function openFile(f) {
 }
 
 /* ---------- send a file where it belongs ---------- */
-async function attachSheet(f) {
+/** A menu under "Attach to a step": each milestone with its progress ring, then its open steps. */
+async function attachMenu(anchor, f) {
+  root.querySelector(".tr-attach")?.remove();
   const day = new Date().setHours(0, 0, 0, 0);
   const ms = (await store.list("milestones").catch(() => [])).filter(r => r.data && r.data.title && !r.data.deadlineDone && (r.data.due || 0) >= day - 7 * D)
     .map(r => ({ id: r.id, ...r.data })).sort((a, b) => (a.due || 0) - (b.due || 0));
-  const when = t => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-  const back = document.createElement("div"); back.className = "ap-back";
-  back.innerHTML = `<div class="ap-sheet tr-sheet" role="dialog" aria-modal="true"><h2>Attach “${esc(f.name)}”</h2>
-    <p class="note">It moves out of Transfer and stays with the step, so it won't delete itself.</p>
-    ${ms.length ? ms.map(m => `<div class="tr-ms"><h5>${esc(m.title)}<small>${esc([m.course, m.due ? `due ${when(m.due)}` : ""].filter(Boolean).join(" · "))}</small></h5>
-        <button class="tr-step" data-owner="milestones:${esc(m.id)}">${svg("milestone")}<span>Whole ${m.template === "exam" ? "exam" : "project"}</span></button>
-        ${[...(m.steps || [])].sort((a, b) => (a.done - b.done) || (a.date - b.date)).map(s => `<button class="tr-step ${s.done ? "done" : ""}" data-owner="milestones:${esc(m.id)}:${esc(s.id)}">${svg(s.done ? "circleCheck" : "circle")}<span>${esc(s.title)}</span><small>${esc(when(s.date))}</small></button>`).join("")}
-      </div>`).join("") : `<div class="ap-empty"><b>No milestones yet</b>Make one in Milestones, then attach files to its steps.</div>`}
-    <div class="acts"><span></span><button class="pill-btn secondary" data-x="close">Cancel</button></div></div>`;
-  root.appendChild(back);
-  const close = () => back.remove();
-  back.addEventListener("click", async e => {
-    if (e.target === back || e.target.closest('[data-x="close"]')) return close();
+  const when = t => { const d = new Date(t).setHours(0, 0, 0, 0), n = Math.round((d - day) / D); return n === 0 ? "today" : n === 1 ? "tomorrow" : n > 1 && n < 7 ? new Date(t).toLocaleDateString(undefined, { weekday: "short" }) : new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" }); };
+  const m = document.createElement("div");
+  m.className = "ak-menu tr-attach"; m.setAttribute("role", "menu"); m.setAttribute("aria-label", "Attach to a step");
+  m.innerHTML = `<span class="tr-at-h">Attach to a step. It moves out of Transfer, so it won't expire.</span>
+    ${ms.length ? ms.map((x, i) => {
+      const steps = x.steps || [], done = steps.filter(s => s.done).length, open = steps.filter(s => !s.done).sort((a, b) => (a.date || 0) - (b.date || 0));
+      return `<div class="tr-at-ms${i ? " sep" : ""}"><span class="ak-dot">${appIcon("milestones", { ring: steps.length ? done / steps.length : 0 })}</span><b>${esc(x.title)}</b><small>${esc([x.course, open.length ? `${open.length} step${open.length === 1 ? "" : "s"} left` : ""].filter(Boolean).join(" · "))}</small></div>
+        ${open.slice(0, 4).map(s => `<button role="menuitem" data-owner="milestones:${esc(x.id)}:${esc(s.id)}"><span>${esc(s.title)}</span><small>${s.date ? when(s.date) : ""}</small></button>`).join("")}
+        <button role="menuitem" class="whole" data-owner="milestones:${esc(x.id)}"><span>Whole ${x.template === "exam" ? "exam" : "project"}</span></button>`;
+    }).join("") : `<span class="tr-at-empty">No milestones yet. Make one in Milestones, then attach files to its steps.</span>`}`;
+  root.appendChild(m);
+  const r = anchor.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
+  const below = r.bottom + 8 + h < window.innerHeight - 8;
+  m.style.top = `${Math.round(below ? r.bottom + 8 : Math.max(8, r.top - 8 - h))}px`;
+  m.style.left = `${Math.round(Math.max(8, Math.min(window.innerWidth - w - 8, r.left)))}px`;
+  const close = () => { m.remove(); document.removeEventListener("pointerdown", out, true); document.removeEventListener("keydown", key); };
+  const out = e => { if (!m.contains(e.target) && !anchor.contains(e.target)) close(); };
+  const key = e => { if (e.key === "Escape") { close(); anchor.focus(); } };
+  setTimeout(() => { document.addEventListener("pointerdown", out, true); document.addEventListener("keydown", key); });
+  m.querySelector("button")?.focus();
+  m.onclick = async e => {
     const b = e.target.closest("[data-owner]"); if (!b) return;
-    const cur = await store.get("files", f.id); if (!cur) return close();
+    close();
+    const cur = await store.get("files", f.id); if (!cur) return;
     const { expires, ...rest } = cur;
     await store.put("files", f.id, { ...rest, scope: "milestone", owner: b.dataset.owner });
-    close(); render();
+    render();
     ctx0.toast(`Attached to “${b.querySelector("span").textContent}”. It's in Milestones now.`);
-  });
+  };
 }
 // a new Code program: a .py file is the program; anything else comes along as a data file
 async function useInCode(f) {
@@ -159,16 +225,21 @@ function loadCss() {
 
 async function mount(el, ctx) {
   ctx0 = ctx; root = el; loadCss();
-  el.classList.add("ap");
-  el.innerHTML = `<div class="ap-bar"><button class="ap-home" data-home aria-label="Home">${svg("chevronLeft")}Home</button><span class="ap-title">Transfer</span></div>
+  kit(el); el.classList.add("tr");
+  el.innerHTML = `${appBar({ id: "transfer", name: "Transfer", statusId: "tr-status", moreId: "tr-more" })}
     <div class="ap-scroll"><div class="ap-body" id="tr-body"></div></div>`;
+  $("#tr-status").hidden = false;
+  $("#tr-more").onclick = e => popMenu(e.currentTarget, [
+    { label: "Choose files to send", icon: "upload", run: () => $("#tr-pick")?.click() },
+  ]);
   el.addEventListener("click", async e => {
     const b = e.target.closest("[data-act]"); if (!b) return;
     const id = b.closest("[data-id]").dataset.id, f = await files.get(id); if (!f) return render();
     const act = b.dataset.act;
     if (act === "open") openFile(f);
     else if (act === "markup") location.hash = `pdf/${encodeURIComponent(f.id)}/pen`;
-    else if (act === "attach") attachSheet(f);
+    else if (act === "attach") attachMenu(b, f);
+    else if (act === "scan") location.hash = `syllabus/${encodeURIComponent(f.id)}`;
     else if (act === "code") useInCode(f);
     else if (act === "save") { try { await files.download(id); } catch (err) { ctx0.toast(files.errorText(err)); } }
     else if (act === "pin") { await files.update(id, { pinned: !f.pinned }); ctx0.toast(f.pinned ? "Unpinned. It deletes 7 days after it was sent." : "Pinned. It stays until you delete it."); render(); }
