@@ -11,6 +11,7 @@
 import * as store from "../../store.js";
 import * as files from "../../files.js";
 import { svg } from "../../icons.js";
+import { kit, appBar, linked } from "../kit.js";
 import * as runner from "./runner.js";
 import { createEditor } from "./editor.js";
 import { renderMd, KINDS } from "../milestones/workspace.js";
@@ -98,15 +99,14 @@ async function render() {
   $("#cd-menu").hidden = false;
   await loadData();
   if (!body.querySelector(".cd-win")) {
-    body.innerHTML = `<div class="cd-split"><div class="cd-win">
-      <div class="cd-due" id="cd-due" hidden></div>
+    body.innerHTML = `<div class="cd-due" id="cd-due" hidden></div><div class="cd-split"><div class="cd-win">
       <div class="cd-top">
         <div class="cd-tabs" id="cd-tabs" role="tablist" aria-label="Programs"></div>
         <span class="ap-spacer"></span>
-        <button class="icon-btn cd-stop" id="cd-stop" aria-label="Stop" title="Stop">${svg("square")}</button>
-        <button class="pill-btn secondary cd-testb cd-refb" id="cd-refb" aria-pressed="false" title="Study guides and questions from your milestones">${svg("notebook")}<span>Notes</span></button>
-        <button class="pill-btn secondary cd-testb" id="cd-tests" title="Tests: check the output for given input">${svg("listChecks")}<span>Tests</span><small id="cd-tn"></small></button>
-        <button class="pill-btn cd-run" id="cd-run" title="Run (Ctrl+Enter)">${svg("play")}<span>Run</span></button>
+        <button class="ak-circle cd-stop" id="cd-stop" aria-label="Stop" title="Stop">${svg("square")}</button>
+        <button class="ak-ghost cd-testb cd-refb" id="cd-refb" aria-pressed="false" title="Study guides and questions from your milestones">${svg("notebook")}<span>Notes</span></button>
+        <button class="ak-ghost cd-testb" id="cd-tests" title="Tests: check the output for given input">${svg("listChecks")}<span>Tests</span><small id="cd-tn"></small></button>
+        <button class="ak-solid cd-run" id="cd-run" title="Run (Ctrl+Enter)">${svg("play")}<span>Run</span></button>
       </div>
       <div class="cd-main">
         <aside class="cd-files" id="cd-files" aria-label="Files"></aside>
@@ -195,7 +195,9 @@ function paintStatus() {
   else if (s.state === "loading") t = lastStatus || "Starting Python…";
   else if (s.state === "ready") t = `Python ${s.version} · ready`;
   else t = "Python";
-  el.textContent = t;
+  const dot = runner.running() ? "var(--k-orange)" : s.state === "ready" ? "var(--k-green)" : "var(--k-faint)";
+  el.hidden = false;
+  el.innerHTML = `<i style="background:${dot}"></i><span>${esc(t)}</span>`;
 }
 let lastStatus = "";
 runner.onStatus(s => { lastStatus = s.text; if (root) paintStatus(); });
@@ -218,9 +220,12 @@ async function paintDue() {
   el.hidden = false;
   const paint = () => {
     const ms = d.due ? d.due - Date.now() : null;
-    const tone = ms === null ? "" : ms < 0 ? "bad" : ms < 864e5 ? "warn" : "";
-    el.innerHTML = `${svg("calendarClock")}<a class="cd-due-t" href="#deadlines/${encodeURIComponent(id)}"><b>${esc(d.title)}</b><span>${esc([d.course, d.due ? "due " + dueLabel(d.due) : "no due date"].filter(Boolean).join(" · "))}</span></a>
-      ${d.done ? `<span class="ap-pill good">Done</span>` : `${ms !== null ? `<span class="ap-pill ${tone}">${leftText(ms)}</span>` : ""}<button class="pill-btn secondary cd-done" id="cd-done" type="button">${svg("check")}<span>Mark done</span></button>`}`;
+    const start = d.created || (d.due ? d.due - 7 * 864e5 : 0);
+    const ring = d.done ? 1 : d.due && d.due > start ? Math.max(0, Math.min(1, (Date.now() - start) / (d.due - start))) : null;
+    el.innerHTML = linked({ app: "deadlines", title: d.title, href: `#deadlines/${encodeURIComponent(id)}`, from: "Deadlines", ring,
+      sub: esc([d.course, d.due ? "due " + dueLabel(d.due) : "no due date"].filter(Boolean).join(" · ")),
+      chip: d.done ? "Done" : ms !== null ? leftText(ms) : "", tone: d.done ? "green" : ms !== null && ms < 7 * 864e5 ? "orange" : "",
+      action: d.done ? "" : `<button class="ak-ghost cd-done" id="cd-done" type="button">${svg("check")}<span>Mark done</span></button>` });
     const b = el.querySelector("#cd-done");
     if (b) b.onclick = async () => {
       b.disabled = true;
@@ -784,11 +789,8 @@ function loadCss() {
 async function mount(el, ctx) {
   ctx0 = ctx; root = el; loadCss();
   try { const h = localStorage.getItem("cd-ref-h"); if (h) el.style.setProperty("--ref-h", h); } catch (_) {}
-  el.classList.add("ap", "cd");
-  el.innerHTML = `<div class="ap-bar"><button class="ap-home" data-home aria-label="Home">${svg("chevronLeft")}Home</button>
-    <span class="ap-title">Code</span><span class="ap-spacer"></span>
-    <span class="cd-status" id="cd-status"></span>
-    <button class="icon-btn" id="cd-menu" aria-label="Program options" hidden>${svg("ellipsis")}</button></div>
+  kit(el); el.classList.add("cd");
+  el.innerHTML = `${appBar({ id: "code", name: "Code", statusId: "cd-status", moreId: "cd-menu", more: "Program options", moreHidden: true })}
     <div class="ap-scroll"><div class="ap-body cd-body" id="cd-body"></div></div>
     <input type="file" id="cd-pick" multiple hidden>`;
   $("#cd-menu").onclick = progMenu;

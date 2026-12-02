@@ -1,0 +1,157 @@
+/* Inside the apps (js/apps/kit.js): the same look as home. Flat page, radius-22 panel cards with the shared shadow,
+   pills and circles, 12px small caps labels, color only for data (orange due, blue class, green money, purple plans),
+   one solid black element per screen. Every rule is scoped to .ak (an app view that called kit()). */
+.ak{
+  --k-page:var(--hm-page); --k-card:var(--hm-card); --k-surf:var(--hm-codebg); --k-chip:var(--hm-tabbar);
+  --k-line:var(--hm-line); --k-line2:var(--hm-dotoff); --k-ink:var(--hm-ink); --k-muted:var(--hm-muted); --k-faint:var(--hm-faint);
+  --k-shadow:0 1px 2px rgba(18,18,20,.06),0 8px 24px rgba(18,18,20,.10);
+  --k-orange:var(--hm-orange); --k-orange-bg:#fdebe3; --k-orange-fg:#a8360f;
+  --k-blue:var(--hm-blue); --k-blue-bg:#e5ecfd; --k-blue-fg:#1b3f9e;
+  --k-green:var(--hm-green); --k-green-bg:#e1f3e9; --k-green-fg:#11613a;
+  --k-purple:var(--hm-purple); --k-purple-bg:#efe9fa; --k-purple-fg:#50309a;
+  --k-mono:"Geist Mono",ui-monospace,"SF Mono","Cascadia Code",Menlo,Consolas,monospace;
+  --k-sans:Geist,Inter,-apple-system,"Segoe UI",system-ui,sans-serif;
+  /* the shell's tokens, re-pointed so every app's own css picks up the look */
+  --page:var(--k-page); --panel:var(--k-card); --surface-2:var(--k-surf); --board:var(--k-card);
+  --line:var(--k-line); --line-strong:var(--k-line2); --ink:var(--k-ink); --muted:var(--k-muted); --faint:var(--k-faint);
+  --accent:var(--k-blue); --accent-strong:var(--k-ink); --accent-soft:rgba(18,18,20,.055);
+  --good:var(--k-green); --warn:#c77a06; --bad:#d4471f;
+  --r-card:22px; --r-sheet:26px; --w-head:500; --f-ui:var(--k-sans); --f-clock:var(--k-sans);
+  /* the old doodle look turns into the plain one inside apps */
+  --f-hand:var(--k-sans); --pen:1px solid var(--k-line);
+  --wob-a:22px; --wob-b:22px; --wob-s:14px; --wob-t:50%; --wob-p:99px;
+  background:var(--k-page); color:var(--k-ink); font-family:var(--k-sans);
+}
+@media (prefers-color-scheme: dark){.ak{
+  --k-orange-bg:#4a2416; --k-orange-fg:#f6b398; --k-blue-bg:#1d2b52; --k-blue-fg:#b3c6f8;
+  --k-green-bg:#173a28; --k-green-fg:#a5dcbd; --k-purple-bg:#2e2450; --k-purple-fg:#cdbdf2;
+  --k-shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.3); --accent-soft:rgba(241,239,232,.07);
+  --warn:#f0a63a; --bad:#f08a5d;
+}}
+
+/* ---------- app bar ---------- */
+.ak .ak-bar{position:sticky;top:0;z-index:6;display:flex;align-items:center;gap:14px;border:0;background:var(--k-page);
+  padding:calc(18px + env(safe-area-inset-top,0px)) max(28px,env(safe-area-inset-right,0px)) 14px max(28px,env(safe-area-inset-left,0px))}
+.ak .ak-back{display:inline-flex;align-items:center;gap:4px;height:36px;padding:0 14px 0 8px;border:0;border-radius:99px;background:var(--k-chip);color:var(--k-ink);font:500 14px var(--k-sans);flex:none}
+.ak .ak-back:hover{background:var(--k-line)}
+.ak .ak-back .ic{width:16px;height:16px}
+.ak .ak-ic{flex:none;display:grid}
+.ak .ak-ic .hi,.ak .ak-dot .hi{width:40px;height:40px;margin:0}
+.ak .ak-dot{display:grid;flex:none}
+.ak .ak-dot .hi{width:32px;height:32px}
+.ak .ak-dot .hi .hr circle,.ak .ak-ic .hi .hr circle{stroke-width:5}
+.ak .ak-title{margin:0;padding:0;font:500 24px/1.1 var(--k-sans);letter-spacing:-.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}
+.ak .ak-status{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 14px;border-radius:99px;background:var(--k-card);border:1px solid var(--k-line);
+  font:400 13px var(--k-sans);color:var(--k-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}
+.ak .ak-status i{width:7px;height:7px;border-radius:50%;flex:none}
+.ak .ak-circle{width:38px;height:38px;border-radius:50%;border:1px solid var(--k-line2);background:var(--k-card);color:var(--k-ink);display:grid;place-items:center;flex:none;padding:0}
+.ak .ak-circle:hover{background:var(--k-surf)}
+.ak .ak-circle:disabled{opacity:.4;cursor:default}
+.ak .ak-circle .ic{width:16px;height:16px}
+.ak .ak-circle[aria-pressed="true"]{background:var(--k-ink);border-color:var(--k-ink);color:var(--k-card)}
+@media (max-width:640px){
+  .ak .ak-bar{gap:10px;padding:calc(12px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) 10px max(16px,env(safe-area-inset-left,0px))}
+  .ak .ak-back{padding:0 10px 0 6px}
+  .ak .ak-back span{display:none}
+  .ak .ak-ic .hi{width:34px;height:34px}
+  .ak .ak-title{font-size:20px;flex:0 0 auto;max-width:55%}
+  .ak .ak-status{flex:0 1 auto;min-width:32px}
+  .ak .ak-status{height:30px;padding:0 11px;font-size:12.5px}
+  .ak .ak-circle{width:36px;height:36px}
+}
+
+/* ---------- body, cards, labels ---------- */
+.ak .ap-body{max-width:1180px;gap:14px;padding-top:4px;padding-left:max(28px,env(safe-area-inset-left,0px));padding-right:max(28px,env(safe-area-inset-right,0px))}
+@media (max-width:640px){.ak .ap-body{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}}
+.ak .ap-card,.ak .ak-card{background:var(--k-card);border:1px solid var(--k-line);border-radius:22px;box-shadow:var(--k-shadow)}
+.ak .ak-card{padding:18px 20px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.ak .ap-card.pad{padding:18px 20px}
+.ak .ak-surf{background:var(--k-surf);border:1px solid var(--k-line);border-radius:16px}
+.ak .ap-sec>h3,.ak .ak-label{display:flex;align-items:center;gap:8px;margin:0 6px;font:500 12px var(--k-sans);letter-spacing:.1em;text-transform:uppercase;color:var(--k-muted)}
+.ak .ak-label{justify-content:space-between;margin:0}
+.ak .ak-label-r{letter-spacing:0;text-transform:none;font-weight:400;color:var(--k-faint)}
+.ak .ap-sec>h3 .n{background:var(--k-chip);color:var(--k-ink);font-weight:500;letter-spacing:0}
+.ak .ap-sec.bad>h3{color:var(--k-orange-fg)}
+.ak .ap-row{gap:12px;padding:12px 16px;min-height:56px}
+.ak .ap-row .t{font-weight:500;letter-spacing:-.01em}
+.ak .ap-row .s{font-size:13px;color:var(--k-muted)}
+.ak .ap-row+.ap-row{border-top:1px solid var(--k-line)}
+.ak button.ap-row:hover{background:var(--k-surf)}
+.ak .ap-check{width:24px;height:24px;border:1.5px solid var(--k-line2)}
+.ak .ap-row.done .ap-check{background:var(--k-ink);border-color:var(--k-ink);color:var(--k-card)}
+.ak .ap-empty b{font-weight:500;letter-spacing:-.01em}
+.ak .ap-hint{font-size:13px;color:var(--k-muted)}
+.ak .ap-bar-meter{height:8px;background:var(--k-line)}
+.ak .ap-bar-meter i{background:var(--k-ink)}
+.ak .ap-input{border-radius:16px;background:var(--k-card);border:1px solid var(--k-line);padding:8px 10px 8px 14px}
+.ak .field{border-radius:14px;background:var(--k-card);border-color:var(--k-line)}
+.ak .field:focus{border-color:var(--k-ink)}
+.ak .link-btn{color:var(--k-blue);font-weight:500}
+.ak :focus-visible{outline-color:var(--k-blue)}
+
+/* ---------- buttons and chips ---------- */
+.ak .pill-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:38px;padding:0 20px;border:0;border-radius:99px;background:var(--k-ink);color:var(--k-card);font:500 14px var(--k-sans);box-shadow:none}
+.ak .pill-btn .ic{width:16px;height:16px}
+.ak .pill-btn.secondary{background:var(--k-card);color:var(--k-ink);border:1px solid var(--k-line2);padding:0 16px;font-weight:500;box-shadow:none}
+.ak .pill-btn.secondary:hover{background:var(--k-surf)}
+.ak .pill-btn.danger{background:var(--k-card);color:var(--k-orange-fg);border:1px solid var(--k-line2)}
+.ak .ak-ghost{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 16px;border-radius:99px;background:var(--k-card);color:var(--k-ink);border:1px solid var(--k-line2);font:500 14px var(--k-sans);white-space:nowrap;flex:none}
+.ak .ak-ghost:hover{background:var(--k-surf)}
+.ak .ak-ghost .ic{width:16px;height:16px}
+.ak .ak-ghost[aria-pressed="true"]{background:var(--k-ink);color:var(--k-card);border-color:var(--k-ink)}
+.ak .ak-solid{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:38px;padding:0 20px;border:0;border-radius:99px;background:var(--k-ink);color:var(--k-card);font:500 14px var(--k-sans);white-space:nowrap;flex:none}
+.ak .ak-solid .ic{width:15px;height:15px}
+.ak .icon-btn{border-radius:50%}
+.ak .icon-btn:hover{background:var(--k-surf)}
+.ak .ap-tabs,.ak .ak-tabs{display:flex;gap:6px;background:none;padding:0;border-radius:0;flex-wrap:wrap}
+.ak .ap-tabs button,.ak .ak-tabs button{height:34px;padding:0 14px;border:0;border-radius:99px;background:var(--k-chip);color:var(--k-muted);font:500 13px var(--k-sans);box-shadow:none;display:inline-flex;align-items:center;gap:6px}
+.ak .ap-tabs button[aria-pressed="true"],.ak .ak-tabs button[aria-pressed="true"]{background:var(--k-ink);color:var(--k-card);box-shadow:none}
+.ak .ak-chip,.ak .ap-pill{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border-radius:99px;background:var(--k-chip);color:var(--k-muted);font:500 13px var(--k-sans);white-space:nowrap;flex:none}
+.ak .ap-pill{height:26px;padding:0 10px;font-size:12.5px}
+.ak :is(.ak-chip,.ap-pill).orange,.ak .ap-pill.bad{background:var(--k-orange-bg);color:var(--k-orange-fg)}
+.ak :is(.ak-chip,.ap-pill).blue{background:var(--k-blue-bg);color:var(--k-blue-fg)}
+.ak :is(.ak-chip,.ap-pill).green,.ak .ap-pill.good{background:var(--k-green-bg);color:var(--k-green-fg)}
+.ak :is(.ak-chip,.ap-pill).purple{background:var(--k-purple-bg);color:var(--k-purple-fg)}
+.ak .ap-pill.warn{background:var(--k-orange-bg);color:var(--k-orange-fg)}
+.ak .chip{background:var(--k-chip);color:var(--k-ink);font-weight:500}
+
+/* ---------- linked item banner ---------- */
+.ak .ak-linked{display:flex;align-items:center;gap:14px;padding:12px 14px 12px 12px;background:var(--k-card);border:1px solid var(--k-line);border-radius:22px;box-shadow:var(--k-shadow);min-width:0}
+.ak .ak-lk-ic{display:grid;flex:none}
+.ak .ak-lk-ic .hi{width:48px;height:48px;margin:0}
+.ak .ak-lk-ic .hi .hr circle{stroke-width:4}
+.ak .ak-lk-t{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1;color:inherit;text-decoration:none}
+.ak .ak-lk-t b{font:500 16px var(--k-sans);letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ak .ak-lk-t>span{font:400 13px var(--k-sans);color:var(--k-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ak .ak-lk-t em{font-style:normal;color:var(--k-faint)}
+@media (max-width:640px){
+  .ak .ak-linked{gap:10px;padding:10px 12px 10px 10px;flex-wrap:wrap}
+  .ak .ak-lk-ic .hi{width:40px;height:40px}
+  .ak .ak-lk-t{flex-basis:calc(100% - 60px)}
+  .ak .ak-linked .ak-chip{margin-left:50px}
+}
+
+/* ---------- sheets opened from apps ---------- */
+.ak .ap-sheet{background:var(--k-page);border-color:var(--k-line);border-radius:26px 26px 0 0}
+@media (min-width:640px){.ak .ap-sheet{border-radius:26px}}
+.ak .ap-sheet h2{font:500 22px var(--k-sans);letter-spacing:-.02em}
+.ak .ap-sheet label{font:500 12px var(--k-sans);letter-spacing:.1em}
+.ak .ap-days button{border-radius:99px;font-weight:500}
+.ak .ap-days button[aria-pressed="true"]{background:var(--k-ink);border-color:var(--k-ink);color:var(--k-card)}
+
+/* the doodle look (styles.css, Settings → Icons) stays out of the apps */
+:root:not([data-iconset="normal"]) .ak .pill-btn:not(.secondary):not(.danger),
+:root:not([data-iconset="normal"]) .ak .pill-btn.danger{box-shadow:none}
+:root:not([data-iconset="normal"]) .ak .pill-btn.secondary{box-shadow:none}
+:root:not([data-iconset="normal"]) .ak .pill-btn:not(.secondary):active{transform:none;box-shadow:none}
+:root:not([data-iconset="normal"]) .ak.ak :is(.ap-title,.ap-sec>h3){font-family:var(--k-sans);font-weight:500;letter-spacing:-.03em}
+:root:not([data-iconset="normal"]) .ak.ak .ap-title{font-size:24px;line-height:1.1}
+:root:not([data-iconset="normal"]) .ak.ak .ap-sec>h3{font-size:12px;letter-spacing:.1em}
+:root:not([data-iconset="normal"]) .ak.ak .ap-empty b{font-size:17px}
+:root:not([data-iconset="normal"]) .ak.ak :is(.row+.row,.ap-row+.ap-row){border-top-style:solid}
+:root:not([data-iconset="normal"]) .ak.ak :is(.ap-card,.ap-card:nth-child(even)){border:1px solid var(--k-line);border-radius:22px}
+:root:not([data-iconset="normal"]) .ak.ak .ap-input{border:1px solid var(--k-line);border-radius:16px}
+@media (max-width:640px){:root:not([data-iconset="normal"]) .ak.ak .ap-title{font-size:20px}}
+/* line icons inside the apps (the doodle drawings stay on home) */
+.ak .ic .is-doodle{display:none}
+.ak .ic .is-line{display:inline}
