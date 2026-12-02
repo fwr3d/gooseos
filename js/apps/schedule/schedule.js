@@ -7,7 +7,8 @@
 //     days use M T W R F S U  (R = Thursday, U = Sunday)
 //   app "schedule", item "semester": { start, end (ms), breaks: [{ id, label, from, to }] }
 import * as store from "../../store.js";
-import { svg, tile } from "../../icons.js";
+import { svg, appIcon } from "../../icons.js";
+import { kit, appBar, label as kLabel } from "../kit.js";
 import { courseColor } from "../deadlines/deadlines.js";
 
 const APP = "schedule";
@@ -166,46 +167,92 @@ async function addFromLine(text) {
 }
 
 /* ---------- view ---------- */
-let ctx0, root, tab = "today";
+let ctx0, root, tab = "today", weekOff = 0;
 const $ = s => root.querySelector(s);
 try { tab = localStorage.getItem("sc-tab") || "today"; } catch (e) { /* ignore */ }
+const D = 864e5;
+const addDays = (t, n) => { const d = new Date(dayStart(t)); d.setDate(d.getDate() + n); return +d; };
+const monday = t => { const d = new Date(dayStart(t)); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return +d; };
+const DAY_LET = { M: "M", T: "T", W: "W", R: "Th", F: "F", S: "Sa", U: "Su" };
+const hr = s => fmtTime(s).replace(":00", "").replace(/\s/g, "");
+const meetSummary = c => (c.meetings || []).map(m => `${m.kind && m.kind !== "lecture" ? (KINDS[m.kind] || "Class") + " " : ""}${WEEK.split("").filter(d => (m.days || "").includes(d)).map(d => DAY_LET[d]).join("")} ${hr(m.start)}`).join(" · ") || "No meetings yet";
 
 function meetingRow(x, t) {
   const c = x.course, m = x.meeting;
   let pill = "";
-  if (t >= x.end) pill = `<span class="ap-pill">done</span>`;
-  else if (t >= x.start) pill = `<span class="ap-pill good">now · ${inTime(x.end - t)} left</span>`;
-  else if (x.start - t < 3 * 3600e3) pill = `<span class="ap-pill warn">in ${inTime(x.start - t)}</span>`;
-  return `<button class="ap-row ${t >= x.end ? "sc-past" : ""}" data-course="${c.id}">
+  if (t >= x.end) pill = `<span class="sc-when">done</span>`;
+  else if (t >= x.start) pill = `<span class="ak-chip blue">now · ${inTime(x.end - t)} left</span>`;
+  else if (x.start - t < 3 * 3600e3) pill = `<span class="sc-when soon">in ${inTime(x.start - t)}</span>`;
+  return `<button class="ap-row sc-mrow ${t >= x.end ? "sc-past" : ""}" data-course="${c.id}">
     <span class="sc-time tnum">${fmtTime(m.start)}<small>${fmtTime(m.end)}</small></span>
     <span class="sc-stripe" style="background:${colorOf(c)}"></span>
     <span class="grow"><span class="t">${esc(c.code)} <span class="sc-kind">${esc(KINDS[m.kind] || "Class")}</span></span><span class="s">${esc(m.room || "No room yet")}${c.name ? " · " + esc(c.name) : ""}</span></span>
     ${pill}</button>`;
 }
 
-function weekHtml(courses, sem) {
+function weekHtml(courses, sem, t) {
   const used = WEEK.split("").filter(d => "MTWRF".includes(d) || courses.some(c => (c.meetings || []).some(m => (m.days || "").includes(d))));
   const all = courses.flatMap(c => (c.meetings || []).filter(m => m.start && m.end));
   if (!all.length) return "";
   const lo = Math.max(0, Math.floor(Math.min(...all.map(m => toMin(m.start))) / 60));
   const hi = Math.min(24, Math.ceil(Math.max(...all.map(m => toMin(m.end))) / 60));
-  const H = 52, now = new Date(), nowLetter = BY_JS_DAY[now.getDay()], nowMin = now.getHours() * 60 + now.getMinutes();
-  const hours = []; for (let h = lo; h < hi; h++) hours.push(h);
+  const H = 56, now = new Date(t), nowMin = now.getHours() * 60 + now.getMinutes();
+  const mon = addDays(monday(t), 7 * weekOff), dateOf = d => addDays(mon, WEEK.indexOf(d));
+  const hours = []; for (let h = lo; h <= hi; h++) hours.push(h);
   const col = d => {
+    const day = dateOf(d), off = dayStatus(sem, day), isToday = day === dayStart(t);
     const blocks = [];
-    for (const c of courses) for (const m of c.meetings || []) {
+    if (!off.off) for (const c of courses) for (const m of c.meetings || []) {
       if (!(m.days || "").includes(d) || !m.start || !m.end) continue;
       const top = (toMin(m.start) - lo * 60) / 60 * H, h = (toMin(m.end) - toMin(m.start)) / 60 * H;
-      blocks.push(`<button class="sc-block" data-course="${c.id}" style="top:${top}px;height:${Math.max(h, 22)}px;--c:${colorOf(c)}"><b>${esc(c.code)}</b><span>${esc(KINDS[m.kind] || "")}${m.room ? " · " + esc(m.room) : ""}</span></button>`);
+      const on = isToday && nowMin >= toMin(m.start) && nowMin < toMin(m.end);
+      blocks.push(`<button class="sc-block ${on ? "on" : ""}" data-course="${c.id}" style="top:${top + 2}px;height:${Math.max(h - 4, 22)}px;--c:${colorOf(c)}"><b>${esc(c.code)}</b><span>${esc(KINDS[m.kind] || "")}${m.room ? " · " + esc(m.room) : ""}</span>${h >= 80 ? `<small>${fmtTime(m.start)}</small>` : ""}</button>`);
     }
-    const line = d === nowLetter && nowMin >= lo * 60 && nowMin <= hi * 60 && !dayStatus(sem, Date.now()).off ? `<i class="sc-now" style="top:${(nowMin - lo * 60) / 60 * H}px"></i>` : "";
-    return `<div class="sc-col ${d === nowLetter ? "today" : ""}" style="height:${(hi - lo) * H}px">${blocks.join("")}${line}</div>`;
+    const line = isToday && nowMin >= lo * 60 && nowMin <= hi * 60 && !off.off ? `<i class="sc-now" style="top:${(nowMin - lo * 60) / 60 * H}px"></i>` : "";
+    return `<div class="sc-col ${isToday ? "today" : ""} ${off.off ? "off" : ""}" style="height:${(hi - lo) * H}px">${off.off ? `<span class="sc-offday">${esc(off.label)}</span>` : ""}${blocks.join("")}${line}</div>`;
   };
-  return `<div class="sc-week-wrap"><div class="sc-week" style="grid-template-columns:44px repeat(${used.length},minmax(84px,1fr))">
-    <div></div>${used.map(d => `<div class="sc-dh ${d === nowLetter ? "today" : ""}">${DAY_SHORT[d]}</div>`).join("")}
+  const last = dateOf(used[used.length - 1]);
+  const title = `${shortDate(mon)} – ${new Date(last).getMonth() === new Date(mon).getMonth() ? new Date(last).getDate() : shortDate(last)}`;
+  return `<section class="ak-card sc-weekc">
+    <div class="sc-wnav"><span class="sc-wtitle">${title}</span>
+      <button class="ak-circle sm" data-week="-1" aria-label="Earlier week" title="Earlier week">${svg("chevronLeft")}</button>
+      <button class="ak-ghost sm" data-week="0" ${weekOff ? "" : "disabled"}>This week</button>
+      <button class="ak-circle sm" data-week="1" aria-label="Later week" title="Later week">${svg("chevronRight")}</button></div>
+    <div class="sc-week-wrap"><div class="sc-week" style="--n:${used.length}">
+    <div></div>${used.map(d => { const day = dateOf(d), td = day === dayStart(t); return `<div class="sc-dh ${td ? "today" : ""}"><span>${DAY_SHORT[d]}</span><b>${new Date(day).getDate()}</b></div>`; }).join("")}
     <div class="sc-hours" style="height:${(hi - lo) * H}px">${hours.map(h => `<span style="top:${(h - lo) * H}px">${new Date(2000, 0, 1, h).toLocaleTimeString(undefined, { hour: "numeric" })}</span>`).join("")}</div>
     ${used.map(col).join("")}
-  </div></div>`;
+  </div></div></section>`;
+}
+
+/** The Now card: the class on now with a note box, then what's next and the gap after it. */
+async function nowCard(st, t) {
+  const x = st.now, n = st.next, out = [];
+  const row = (label, y, sub, big) => `<button class="sc-nw ${big ? "big" : ""}" data-course="${y.course.id}"><span class="sc-bar" style="background:${colorOf(y.course)}"></span><span class="grow"><span class="t">${esc(y.course.code)} <span class="sc-kind">${esc(label)}</span></span><span class="s">${esc(sub)}</span></span></button>`;
+  if (x) {
+    const pct = Math.round((t - x.start) / (x.end - x.start) * 100);
+    out.push(row(KINDS[x.meeting.kind] || "Class", x, `${x.meeting.room ? x.meeting.room + " · " : ""}ends in ${inTime(x.end - t)}`, true),
+      `<span class="sc-prog"><i style="width:${pct}%;background:${colorOf(x.course)}"></i></span>`,
+      `<form class="sc-qn" data-course="${esc(x.course.code)}" autocomplete="off"><input placeholder="Quick note for ${esc(x.course.code)}…" aria-label="Quick note for ${esc(x.course.code)}"><button class="ak-ghost sm" type="submit">Save</button></form>`);
+  }
+  if (n) {
+    if (x) out.push(`<span class="sc-hr"></span>`);
+    out.push(row("next", n, `${fmtTime(n.meeting.start)} · in ${inTime(n.start - t)}${n.meeting.room ? " · " + n.meeting.room : ""}`, !x));
+    const after = st.today.find(y => y.start >= n.end), gap = after ? after.start - n.end : 0;
+    if (gap >= 30 * 6e4) {
+      let fit = null;
+      try { const ag = await import("../../agenda.js"); fit = (await ag.list()).filter(i => i.kind !== "ping" && i.estMin && i.estMin * 6e4 <= gap).sort((a, b) => (a.due || Infinity) - (b.due || Infinity))[0]; } catch (e) { /* ignore */ }
+      out.push(`<span class="sc-free"><span class="sc-free-ic">${appIcon(fit && fit.app === "milestones" ? "milestones" : "today")}</span><span><b>${inTime(gap)} free</b> after ${esc(n.course.code)}.${fit ? ` Fits ${esc(fit.title)}.` : ""}</span></span>`);
+    }
+  }
+  if (!x && !n) {
+    const nd = st.nextDay;
+    out.push(`<div class="sc-nw"><span class="grow"><span class="t">${st.off.off ? esc(st.off.label) : st.today.length ? "Done with classes for today" : "No classes today"}</span>${nd ? `<span class="s">Next: ${esc(nd.course.code)} ${nd.inDays === 1 ? "tomorrow" : new Date(nd.start).toLocaleDateString(undefined, { weekday: "long" })} at ${fmtTime(nd.meeting.start)}</span>` : ""}</span></div>`);
+  }
+  const left = st.today.filter(y => y.start > t).length - (n ? 1 : 0);
+  if (left > 0) out.push(`<span class="sc-more">+ ${left} more class${left === 1 ? "" : "es"} later today</span>`);
+  const when = new Date(t).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
+  return `<section class="ak-card sc-nowc">${kLabel(x ? "Now" : "Up next", esc(when))}${out.join("")}</section>`;
 }
 
 import { latest } from "../../latest.js";
@@ -214,33 +261,54 @@ async function renderNow() {
   const t = Date.now();
   const st = await status(t);
   const { courses, sem } = st;
-  root.querySelectorAll(".ap-tabs button").forEach(b => b.setAttribute("aria-pressed", b.dataset.tab === tab));
+  root.querySelectorAll(".sc-tabs button").forEach(b => b.setAttribute("aria-pressed", b.dataset.tab === tab));
+
+  // status chip: where you are in the semester
+  const chip = $("#sc-status");
+  let chipText = "";
+  if (sem.start && sem.end) {
+    const w0 = monday(sem.start), total = Math.ceil((dayStart(sem.end) + D - w0) / (7 * D));
+    if (t < sem.start) chipText = `Classes start ${shortDate(sem.start)}`;
+    else if (t > dayStart(sem.end) + D) chipText = "The semester is over";
+    else chipText = `Week ${Math.floor((dayStart(t) - w0) / (7 * D)) + 1} of ${total} · last day ${shortDate(sem.end)}`;
+  }
+  chip.hidden = !chipText; chip.textContent = chipText;
 
   let main = "";
   if (!courses.length) {
-    main = `<div class="ap-card"><div class="ap-empty"><b>Add your classes</b>Type one line per class above, like<br><code>CS 18000 MWF 9:30-10:20 LWSN B151</code><br>Add labs and PSOs the same way, with “lab” or “pso”.</div></div>`;
+    main = `<div class="ak-card"><div class="ap-empty"><b>Add your classes</b>Type one line per class above, like<br><code>CS 18000 MWF 9:30-10:20 LWSN B151</code><br>Add labs and PSOs the same way, with “lab” or “pso”.</div></div>`;
   } else if (tab === "today") {
-    const head = st.off.off ? `<div class="ap-card pad sc-off"><b>${esc(st.off.label)}</b><span>No classes today.</span></div>` : "";
+    const head = st.off.off ? `<div class="ak-card sc-off"><b>${esc(st.off.label)}</b><span>No classes today.</span></div>` : "";
     main = head + (st.today.length
-      ? `<section class="ap-sec"><h3>Today<span class="n">${st.today.length}</span></h3><div class="ap-card">${st.today.map(x => meetingRow(x, t)).join("")}</div></section>`
-      : st.off.off ? "" : `<div class="ap-card"><div class="ap-empty"><b>No classes today</b>${st.nextDay ? `Next: ${esc(st.nextDay.course.code)} ${st.nextDay.inDays === 1 ? "tomorrow" : new Date(st.nextDay.start).toLocaleDateString(undefined, { weekday: "long" })} at ${fmtTime(st.nextDay.meeting.start)}` : ""}</div></div>`);
+      ? `<section>${kLabel("Today", `${st.today.length} class${st.today.length === 1 ? "" : "es"}`)}<div class="sc-list">${st.today.map(x => meetingRow(x, t)).join("")}</div></section>`
+      : st.off.off ? "" : `<div class="ak-card"><div class="ap-empty"><b>No classes today</b>${st.nextDay ? `Next: ${esc(st.nextDay.course.code)} ${st.nextDay.inDays === 1 ? "tomorrow" : new Date(st.nextDay.start).toLocaleDateString(undefined, { weekday: "long" })} at ${fmtTime(st.nextDay.meeting.start)}` : ""}</div></div>`);
   } else {
-    main = weekHtml(courses, sem);
+    main = weekHtml(courses, sem, t);
   }
 
-  const courseRows = courses.map(c => `<button class="ap-row" data-course="${c.id}">
-      <span class="ap-swatch" style="background:${colorOf(c)};width:12px;height:12px"></span>
-      <span class="grow"><span class="t">${esc(c.code)}${c.name ? ` <span class="sc-kind">${esc(c.name)}</span>` : ""}</span>
-      <span class="s">${(c.meetings || []).map(m => `${esc(KINDS[m.kind] || "Class")} ${daysLabel(m.days)} ${fmtTime(m.start)}`).join(" · ") || "No meetings yet"}</span></span>
-      <span class="sc-edit" data-edit="${c.id}" role="button" aria-label="Edit ${esc(c.code)}" title="Edit">${svg("pencil")}</span></button>`).join("");
+  const courseRows = courses.map(c => `<div class="sc-crow">
+      <span class="sc-cdot" style="--c:${colorOf(c)}"><i></i></span>
+      <span class="grow"><span class="t">${esc(c.code)}${c.name ? ` <span class="sc-kind">${esc(c.name)}</span>` : ""}</span><span class="s">${esc(meetSummary(c))}</span></span>
+      <button class="ak-circle sm" data-course="${c.id}" aria-label="Notes for ${esc(c.code)}" title="Notes for ${esc(c.code)}">${svg("notebook")}</button>
+      <button class="ak-circle sm" data-edit="${c.id}" aria-label="Edit ${esc(c.code)}" title="Edit ${esc(c.code)}">${svg("pencil")}</button></div>`).join("");
 
-  const breaks = (sem.breaks || []).length;
-  const semText = sem.start && sem.end ? `${shortDate(sem.start)} – ${shortDate(sem.end)}${breaks ? ` · ${breaks} break${breaks === 1 ? "" : "s"}` : ""}` : "Not set. Add the first and last day so the widget goes quiet on days off.";
+  const brk = sem.breaks || [];
+  const semPct = sem.start && sem.end ? Math.max(0, Math.min(100, Math.round((t - sem.start) / (dayStart(sem.end) + D - sem.start) * 100))) : 0;
+  const semHtml = `<section class="ak-card sc-semc">${kLabel("Semester", `<button class="sc-link" id="sc-sem-edit">${sem.start && sem.end ? "Edit dates" : "Set dates"}</button>`)}
+    ${sem.start && sem.end ? `<span class="sc-semd">${shortDate(sem.start)} – ${shortDate(sem.end)}</span><span class="sc-semp"><i style="width:${semPct}%"></i></span>
+      ${brk.length ? `<span class="sc-brks">${brk.map(b => `<span><b>${esc(b.label)}</b>${shortDate(b.from)}${b.to && dayStart(b.to) !== dayStart(b.from) ? `–${new Date(b.to).getMonth() === new Date(b.from).getMonth() ? new Date(b.to).getDate() : shortDate(b.to)}` : ""}</span>`).join("")}</span>` : ""}
+      <span class="sc-note">No classes on breaks. Milestones moves steps off them.</span>`
+    : `<span class="sc-note">Not set. Add the first and last day so the widget goes quiet on days off.</span>`}</section>`;
 
+  // the minute timer redraws: keep a half-typed note
+  const qn = $(".sc-qn input"), draft = qn ? qn.value : "", typing = qn && document.activeElement === qn;
   $("#sc-main").innerHTML = main;
-  $("#sc-courses").innerHTML = courses.length ? `<section class="ap-sec"><h3>Courses<span class="n">${courses.length}</span></h3><div class="ap-card">${courseRows}</div></section>` : "";
-  $("#sc-sem").innerHTML = `<section class="ap-sec"><h3>Semester</h3><button class="ap-card ap-row" id="sc-sem-edit" style="border:1px solid var(--line)"><span class="tile-ic" style="${tile("blue")}">${svg("calendar")}</span><span class="grow"><span class="t">${sem.start && sem.end ? "Semester dates" : "Set semester dates"}</span><span class="s" style="white-space:normal">${esc(semText)}</span></span>${svg("pencil")}</button></section>`;
+  $("#sc-side").innerHTML = (courses.length ? await nowCard(st, t) : "")
+    + (courses.length ? `<section class="ak-card sc-courses">${kLabel("Courses", `${courses.length} · used by every app`)}${courseRows}</section>` : "")
+    + semHtml;
   $("#sc-sem-edit").onclick = () => openSemester(sem);
+  const qn2 = $(".sc-qn input");
+  if (qn2) { qn2.value = draft; if (typing) qn2.focus(); import("./class.js").then(m => m.wireNoteBox(qn2.form, { toast: ctx0.toast })); }
 }
 
 function preview(text) {
@@ -374,22 +442,17 @@ function loadCss() {
 let timer = null;
 async function mount(el, ctx) {
   ctx0 = ctx; root = el; loadCss();
-  el.classList.add("ap");
+  kit(el); el.classList.add("sc");
   el.innerHTML = `
-    <div class="ap-bar">
-      <button class="ap-home" data-home aria-label="Home">${svg("chevronLeft")}Home</button>
-      <span class="ap-title">Schedule</span><span class="ap-spacer"></span>
-      <div class="ap-tabs" role="group" aria-label="View"><button data-tab="today">Today</button><button data-tab="week">Week</button></div>
-      <button class="icon-btn" id="sc-new" aria-label="New course">${svg("plus")}</button>
-    </div>
-    <div class="ap-scroll"><div class="ap-body wide">
-      <form class="ap-input" id="sc-add" autocomplete="off" style="flex-direction:column;align-items:stretch">
-        <div style="display:flex;gap:8px;align-items:center">${svg("plus")}<input id="sc-add-in" placeholder="Add a class… “CS 18000 MWF 9:30-10:20 LWSN B151”" aria-label="Add a class"><button class="pill-btn" type="submit">Add</button></div>
+    ${appBar({ id: "schedule", name: "Schedule", statusId: "sc-status", right: `<button class="ak-solid" id="sc-new" aria-label="New course">${svg("plus")}<span>New course</span></button>` })}
+    <div class="ap-scroll"><div class="ap-body sc-body"><div class="sc-cols2"><div class="sc-maincol">
+      <form class="sc-add" id="sc-add" autocomplete="off">
+        <div class="sc-add-row">${svg("plus")}<input id="sc-add-in" placeholder="Add a class… “CS 18000 MWF 9:30-10:20 LWSN B151”" aria-label="Add a class"><button class="ak-ghost" type="submit">Add</button></div>
         <div class="sc-prev" id="sc-prev"></div>
       </form>
       <div id="sc-main"></div>
-      <div class="sc-cols"><div id="sc-courses"></div><div id="sc-sem"></div></div>
-    </div></div>`;
+    </div><aside class="sc-side" id="sc-side"></aside></div></div></div>`;
+  el.querySelector(".ak-title").insertAdjacentHTML("afterend", `<div class="ap-tabs sc-tabs" role="group" aria-label="View"><button data-tab="today">Today</button><button data-tab="week">Week</button></div>`);
   const input = $("#sc-add-in");
   input.addEventListener("input", () => { $("#sc-prev").innerHTML = preview(input.value); });
   $("#sc-add").onsubmit = async e => {
@@ -401,13 +464,15 @@ async function mount(el, ctx) {
       render();
     } catch (err) { ctx0.toast(err.message); }
   };
-  el.querySelector(".ap-tabs").addEventListener("click", e => {
+  el.querySelector(".sc-tabs").addEventListener("click", e => {
     const b = e.target.closest("[data-tab]"); if (!b) return;
     tab = b.dataset.tab; try { localStorage.setItem("sc-tab", tab); } catch (e2) { /* ignore */ }
     render();
   });
   $("#sc-new").onclick = () => openCourse(null);
   el.addEventListener("click", async e => {
+    const wk = e.target.closest("[data-week]");
+    if (wk) { weekOff = +wk.dataset.week === 0 ? 0 : weekOff + +wk.dataset.week; render(); return; }
     // the pencil edits the class; anywhere else on a class opens its sheet (room, what's due, the plan)
     const ed = e.target.closest("[data-edit]");
     if (ed) { const c = (await loadCourses()).find(x => x.id === ed.dataset.edit); if (c) openCourse(c); return; }
