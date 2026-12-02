@@ -41,9 +41,9 @@
 .ak .ak-dot .hi{width:32px;height:32px}
 .ak .ak-dot .hi .hr circle,.ak .ak-ic .hi .hr circle{stroke-width:5}
 .ak .ak-title{margin:0;padding:0;font:500 24px/1.1 var(--k-sans);letter-spacing:-.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}
-.ak .ak-status{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 14px;border-radius:99px;background:var(--k-card);border:1px solid var(--k-line);
+.ak .ak-status{display:inline-block;line-height:30px;height:32px;padding:0 14px;border-radius:99px;background:var(--k-card);border:1px solid var(--k-line);
   font:400 13px var(--k-sans);color:var(--k-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}
-.ak .ak-status i{width:7px;height:7px;border-radius:50%;flex:none}
+.ak .ak-status i{display:inline-block;vertical-align:middle;margin:-2px 8px 0 0;width:7px;height:7px;border-radius:50%}
 .ak .ak-circle{width:38px;height:38px;border-radius:50%;border:1px solid var(--k-line2);background:var(--k-card);color:var(--k-ink);display:grid;place-items:center;flex:none;padding:0}
 .ak .ak-circle:hover{background:var(--k-surf)}
 .ak .ak-circle:disabled{opacity:.4;cursor:default}
@@ -56,7 +56,7 @@
   .ak .ak-ic .hi{width:34px;height:34px}
   .ak .ak-title{font-size:20px;flex:0 0 auto;max-width:55%}
   .ak .ak-status{flex:0 1 auto;min-width:32px}
-  .ak .ak-status{height:30px;padding:0 11px;font-size:12.5px}
+  .ak .ak-status{height:30px;line-height:28px;padding:0 11px;font-size:12.5px}
   .ak .ak-circle{width:36px;height:36px}
 }
 
