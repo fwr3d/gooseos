@@ -7,7 +7,8 @@
 // Each stroke is { t, c, w, p: [x, y, ...], s?, e?, d? } in board coordinates.
 //   e: arrowheads on a line or arrow (0 none, 1 end, 2 start, 3 both); d: 1 dashed, 2 dotted.
 // Pan/zoom position is kept per device only (localStorage), so it doesn't sync.
-import { svg } from "../../icons.js";
+import { svg, appIcon } from "../../icons.js";
+import { kit } from "../kit.js";
 import { loadCourses, isInClass } from "../schedule/schedule.js";
 import { notesPanel } from "../../notes-panel.js";
 
@@ -72,7 +73,8 @@ function save(now) {
 }
 function setStatus(s) {
   const el = $("#wb-status"); if (!el) return;
-  el.innerHTML = s === "error" ? svg("cloudOff") : s === "saving" ? svg("refreshCw") : svg("check");
+  el.innerHTML = s === "error" ? `${svg("cloudOff")}<span>Not saved</span>` : s === "saving" ? `${svg("refreshCw")}<span>Saving</span>` : `${svg("check")}<span>Saved</span>`;
+  el.classList.toggle("bad", s === "error");
   el.title = s === "error" ? "Couldn't save" : s === "saving" ? "Saving…" : "Saved";
 }
 
@@ -716,19 +718,22 @@ async function exportImage() {
 
 /* ---------- markup ---------- */
 const MARKUP = () => `
-  <div class="wb-bar">
-    <button class="wb-home" data-home aria-label="Home">${svg("chevronLeft")}Home</button>
-    <button class="wb-board" id="wb-board" aria-haspopup="menu"><span id="wb-board-name"></span><small class="wb-cls" id="wb-cls" hidden></small>${svg("chevronDown")}</button>
+  <div class="ap-bar ak-bar wb-bar">
+    <button class="ap-home ak-back" data-home aria-label="Home">${svg("chevronLeft")}<span>Home</span></button>
+    <span class="ak-ic" aria-hidden="true">${appIcon("whiteboard")}</span>
+    <button class="wb-board" id="wb-board" aria-haspopup="menu" aria-label="Switch board"><span id="wb-board-name"></span><small class="wb-cls" id="wb-cls" hidden></small>${svg("chevronDown")}</button>
     <span class="wb-spacer"></span>
     <span class="wb-status" id="wb-status" aria-live="polite"></span>
-    <button class="icon-btn wb-notes" id="wb-notes" aria-label="Notes" title="Notes: study guides and questions from your milestones" aria-pressed="false">${svg("notebook")}</button>
-    <button class="icon-btn" id="wb-undo" aria-label="Undo" title="Undo (Ctrl+Z)">${svg("undo2")}</button>
-    <button class="icon-btn" id="wb-redo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)">${svg("redo2")}</button>
-    <button class="icon-btn" id="wb-more" aria-label="More" aria-haspopup="menu">${svg("ellipsis")}</button>
+    <span class="wb-bsep"></span>
+    <button class="ak-circle wb-notes" id="wb-notes" aria-label="Notes" title="Notes: study guides and questions from your milestones" aria-pressed="false">${svg("notebook")}</button>
+    <button class="ak-circle" id="wb-undo" aria-label="Undo" title="Undo (Ctrl+Z)">${svg("undo2")}</button>
+    <button class="ak-circle" id="wb-redo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)">${svg("redo2")}</button>
+    <button class="ak-circle" id="wb-more" aria-label="More" aria-haspopup="menu">${svg("ellipsis")}</button>
   </div>
   <div class="wb-split">
   <div class="wb-stage draw" id="wb-stage">
     <canvas></canvas>
+    <div class="wb-classchip" id="wb-classchip" hidden></div>
     <div class="wb-hint" id="wb-hint">Draw anything<small id="wb-hint-s"></small></div>
     <div class="wb-zoom surface">
       <button class="icon-btn" id="wb-zout" aria-label="Zoom out">${svg("minus")}</button><span id="wb-zlvl">100%</span><button class="icon-btn" id="wb-zin" aria-label="Zoom in">${svg("plus")}</button>
@@ -752,7 +757,9 @@ function loadCss() {
 
 async function mount(el, ctx) {
   ctx0 = ctx; root = el; loadCss();
+  kit(el); el.classList.add("wb");
   el.innerHTML = MARKUP();
+  $("#wb-classchip").addEventListener("click", e => { if (e.target.closest("[data-x]")) $("#wb-classchip").hidden = true; });
   stage = $("#wb-stage"); cv = stage.querySelector("canvas"); cx = cv.getContext("2d");
   penSeen = lsGet("wb-pen") === "1" && lsGet("wb-fingers") !== "1";
   $("#wb-hint-s").textContent = matchMedia("(pointer: coarse)").matches
@@ -848,8 +855,15 @@ async function classBoard() {
   lsSet("wb-auto", key);
   let b = boards.find(x => x.course === code);
   if (!b) { b = newBoard(code); b.course = code; boards.push(b); await ctx0.store.put(APP, b.id, dataOf(b)); }
-  if (b !== board) { switchTo(b); ctx0.toast(`${code} is on now, so here's its board`); }
+  if (b !== board) {
+    switchTo(b);
+    const chip = $("#wb-classchip");
+    chip.innerHTML = `<span class="wb-cc-ic">${appIcon("schedule")}</span><span><b>${esc(code)} is on now</b> · opened its board</span><button data-x aria-label="Dismiss">${svg("x")}</button>`;
+    chip.hidden = false;
+    clearTimeout(chipT); chipT = setTimeout(() => { chip.hidden = true; }, Math.max(60e3, now.end - Date.now()));
+  }
 }
+let chipT = null;
 function show() { requestAnimationFrame(resize); classBoard(); }
 function hide() { commitText(); closeMenu(); }
 

@@ -8,7 +8,7 @@
 // markdown and text files attached to a milestone (id "file:<file id>", kind "file").
 import * as store from "./store.js";
 import * as files from "./files.js";
-import { svg } from "./icons.js";
+import { svg, appIcon } from "./icons.js";
 import { renderMd, KINDS } from "./apps/milestones/workspace.js";
 
 const NOTE_FILE = /\.(md|markdown|txt)$/i;
@@ -110,16 +110,26 @@ export function notesPanel({ host, panel, button, get, set, key, course }) {
       const A = notes.ms.get(a).due || 0, B = notes.ms.get(b).due || 0, ua = A >= day, ub = B >= day;
       return ua !== ub ? (ua ? -1 : 1) : ua ? A - B : B - A;
     });
-    const row = d => `<button class="np-row ${d.id === st.doc ? "on" : ""}" data-doc="${esc(d.id)}">${svg(ICON[d.kind] || "fileText")}
+    const row = d => `<button class="np-row ${d.id === st.doc ? "on" : ""}" data-doc="${esc(d.id)}"><span class="np-ric">${svg(ICON[d.kind] || "fileText")}</span>
       <span class="np-t"><b>${esc(d.title)}</b><span>${esc([d.kind === "file" ? "File" : KINDS[d.kind] || "Note", d.step].filter(Boolean).join(" · "))}</span></span></button>`;
     const empty = only ? `No notes for ${esc(cls)} yet. Add a study guide, practice questions or note files to a ${esc(cls)} milestone and they'll show up here.`
       : "No notes yet. Add a study guide or practice questions in a milestone's workspace and they'll show up here.";
+    // quick notes typed during class (Schedule, Today) for this board's class, today
+    let quick = "";
+    if (cls) {
+      try {
+        const cl = await import("./apps/schedule/class.js");
+        const qn = await cl.listNotes(cls, cl.dayKey());
+        if (qn.length) quick = `<div class="np-q"><div class="np-ql"><span>From class today</span></div>${qn.map(n => `<div class="np-qn"><span class="np-qic">${appIcon("schedule")}</span><span>${esc(n.text)}<small>${new Date(n.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })} · quick note in Schedule</small></span></div>`).join("")}</div>`;
+      } catch (e) { /* no schedule notes */ }
+    }
     const swap = !cls ? "" : only ? (others ? `<button class="np-all" data-np="all">Show every class</button>` : "") : `<button class="np-all" data-np="mine">Only ${esc(cls)}</button>`;
     panel.innerHTML = `${grab}<div class="np-h"><div class="np-t"><b>${only ? `${esc(cls)} notes` : "Notes"}</b><span>${only ? "Study materials for this board's class" : "Study guides, questions and notes from your milestones"}</span></div>${close}</div>
       <div class="np-b">${order.length ? order.map(mid => {
         const m = notes.ms.get(mid), l = groups.get(mid).sort(byOrder);
-        return `<div class="np-g"><h5>${esc(m.title)}<small>${esc([only ? "" : m.course, m.due ? shortDate(m.due) : ""].filter(Boolean).join(" · "))}</small></h5>${l.map(row).join("")}</div>`;
-      }).join("") : `<p class="np-empty">${empty}</p>`}${swap}</div>`;
+        const steps = m.steps || [], ring = steps.length ? steps.filter(s => s.done).length / steps.length : null;
+        return `<div class="np-g"><h5><span class="np-gic">${appIcon("milestones", { ring })}</span><span class="np-gt">${esc(m.title)}</span><small>${esc([only ? "" : m.course, m.due ? shortDate(m.due) : ""].filter(Boolean).join(" · "))}</small></h5>${l.map(row).join("")}</div>`;
+      }).join("") : `<p class="np-empty">${empty}</p>`}${quick}${swap}</div>`;
   }
   async function toggle() { await set({ ref: !(get() || {}).ref }); paint(); }
   panel.addEventListener("click", async e => {
@@ -140,7 +150,10 @@ export function notesPanel({ host, panel, button, get, set, key, course }) {
     addEventListener("pointermove", move); addEventListener("pointerup", up);
     e.preventDefault();
   });
-  store.onChange(ch => { if ((ch.app === "docs" || ch.app === "milestones" || ch.app === "files") && notes) { notes = null; if (!panel.hidden) paint(); } });
+  store.onChange(ch => {
+    if ((ch.app === "docs" || ch.app === "milestones" || ch.app === "files") && notes) { notes = null; if (!panel.hidden) paint(); }
+    else if (ch.app === "class-notes" && !panel.hidden) paint();
+  });
   return {
     paint,
     toggle,
