@@ -116,13 +116,72 @@ footer{padding-top:96px;padding-bottom:48px}
 .foot nav a{color:var(--muted);text-decoration:none}
 .foot nav a:hover{color:var(--ink)}
 
+/* app icons (same drawing as the app) */
+.hi{position:relative;width:56px;height:56px;border-radius:50%;background:var(--panel);border:1px solid var(--tile-bd);display:grid;place-items:center;flex:none}
+.hi svg{width:46%;height:46%}
+.hi .ga{fill:var(--ink)}
+.hi .gb{fill:var(--cb)}
+.hi[data-k="orange"]{--cb:#e8582a}
+.hi[data-k="blue"]{--cb:#2f62e8}
+.hi[data-k="green"]{--cb:#23915a}
+.hi[data-k="purple"]{--cb:#7d55d0}
+.hi[data-k="ink"]{--cb:#b4b4b9}
+.hi.sm{width:40px;height:40px}
+
+/* apps that talk to each other */
+.lede{margin:-12px 0 24px;font-size:16px;color:var(--muted);line-height:1.5;max-width:620px}
+.flows{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.flow{padding:22px 24px;display:flex;flex-direction:column;gap:12px}
+.fl-chain{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.fl-arrow{width:18px;height:18px;color:var(--faint);flex:none}
+.fl-to{display:flex;gap:6px}
+.flow h3{margin:6px 0 0;font-size:17px;font-weight:500;letter-spacing:-.01em}
+.flow p{margin:0;font-size:14px;color:var(--muted);line-height:1.5}
+
+/* every app */
+.apps-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.app-card{padding:22px;display:flex;flex-direction:column;gap:8px}
+.app-card h3{margin:8px 0 0;font-size:17px;font-weight:500;letter-spacing:-.01em}
+.app-card p{margin:0;font-size:14px;color:var(--muted);line-height:1.45}
+
+/* your stuff */
+.trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.trust{padding:22px 24px;display:flex;flex-direction:column;gap:8px}
+.trust .ic{width:34px;height:34px;border-radius:50%;background:var(--chip);display:grid;place-items:center}
+.trust .ic svg{width:17px;height:17px}
+.trust h3{margin:6px 0 0;font-size:17px;font-weight:500;letter-spacing:-.01em}
+.trust p{margin:0;font-size:14px;color:var(--muted);line-height:1.5}
+
+/* specs and what's new */
+.duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.list-card{padding:22px 24px}
+.list-card .label{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.list-card ul{list-style:none;margin:14px 0 0;padding:0}
+.list-card li{display:flex;gap:12px;padding:11px 0;border-top:1px solid var(--line);font-size:14px;line-height:1.45}
+.list-card li:first-child{border-top:0;padding-top:0}
+.list-card li b{font-weight:500;min-width:120px}
+.list-card li span{color:var(--muted)}
+.list-card .ver{display:inline-block;margin-left:8px;font-size:12px;font-weight:500;padding:3px 9px;border-radius:99px;background:var(--chip);color:var(--ink);letter-spacing:0;text-transform:none}
+
+/* last call */
+.last{margin-top:96px;padding:48px 40px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:14px}
+.last h2{margin:0;font-size:36px;font-weight:400;letter-spacing:-.03em}
+.last p{margin:0 0 8px;font-size:16px;color:var(--muted)}
+
 /* smaller screens */
 @media (max-width:900px){
+  .apps-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .flows,.trio{grid-template-columns:repeat(2,minmax(0,1fr))}
   .features{grid-template-columns:repeat(2,minmax(0,1fr))}
   .apps{gap:20px}
   .app{width:110px}
 }
 @media (max-width:720px){
+  .apps-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .flows,.trio,.duo{grid-template-columns:1fr}
+  .last{margin-top:64px;padding:36px 20px}
+  .last h2{font-size:28px}
+  .list-card li{flex-direction:column;gap:2px}
   .wrap{padding-left:20px;padding-right:20px}
   .top nav a:not(.strong){display:none}
   .hero{padding-top:44px}
@@ -137,6 +196,7 @@ footer{padding-top:96px;padding-bottom:48px}
   .section{padding-top:64px}
 }
 @media (max-width:460px){
+  .apps-grid{grid-template-columns:1fr}
   .features{grid-template-columns:1fr}
 }
 </style>
@@ -154,7 +214,7 @@ footer{padding-top:96px;padding-bottom:48px}
   <a class="mark" href="/" aria-label="GooseOS">Goose<svg aria-hidden="true"><use href="#goose"/></svg><span class="os">OS</span></a>
   <nav>
     <a href="#steps">How it works</a>
-    <a href="#inside">What's inside</a>
+    <a href="#apps">Apps</a>
     <a href="#faq">Questions</a>
     <a class="strong" href="#top">Download</a>
   </nav>
@@ -232,6 +292,37 @@ footer{padding-top:96px;padding-bottom:48px}
   </div>
 </section>
 
+<section class="wrap section" id="together" aria-labelledby="together-h">
+  <h2 id="together-h">Apps that talk to each other</h2>
+  <p class="lede">Add something once and every app that needs it sees it. No copying due dates between five different places.</p>
+  <div class="flows">
+    <div class="card flow">
+      <div class="fl-chain"><span class="hi sm" data-k="blue"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M5 12c6-2 12-1 17.5 2v25C17 36 11 35 5 37zM25.5 14c5.5-3 11.5-4 17.5-2v25c-6-2-12-1-17.5 2z" fill-rule="evenodd"/><path class="gb" d="M33 9h5v13l-2.5-2-2.5 2z" fill-rule="evenodd"/></svg></span><svg class="fl-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="fl-to"><span class="hi sm" data-k="orange"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M24 9a15 15 0 1 0 0 30a15 15 0 1 0 0-30zM24 13a11 11 0 1 1 0 22a11 11 0 1 1 0-22z" fill-rule="evenodd"/><path class="gb" d="M24 24V15A9 9 0 0 1 31.8 28.5Z" fill-rule="evenodd"/></svg></span><span class="hi sm" data-k="blue"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M10 10h28a3 3 0 0 1 3 3v24a3 3 0 0 1-3 3H10a3 3 0 0 1-3-3V13a3 3 0 0 1 3-3zM11 19v17h26V19z" fill-rule="evenodd"/><path class="gb" d="M14 22h10v5H14zM24 29h10v5H24z" fill-rule="evenodd"/></svg></span><span class="hi sm" data-k="ink"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M10 26h7v13h-7zM20.5 18h7v21h-7z" fill-rule="evenodd"/><path class="gb" d="M31 9h7v30h-7z" fill-rule="evenodd"/></svg></span></span></div>
+      <h3>Scan a syllabus once</h3><p>Due dates go to Deadlines, days off go to Schedule and grading weights go to Grades.</p>
+    </div>
+    <div class="card flow">
+      <div class="fl-chain"><span class="hi sm" data-k="orange"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M24 9a15 15 0 1 0 0 30a15 15 0 1 0 0-30zM24 13a11 11 0 1 1 0 22a11 11 0 1 1 0-22z" fill-rule="evenodd"/><path class="gb" d="M24 24V15A9 9 0 0 1 31.8 28.5Z" fill-rule="evenodd"/></svg></span><svg class="fl-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="fl-to"><span class="hi sm" data-k="purple"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M24 7c-7 0-11 5-11 12v8l-4 6h30l-4-6v-8c0-7-4-12-11-12z" fill-rule="evenodd"/><path class="gb" d="M19.5 35.5a4.5 4.5 0 0 0 9 0z" fill-rule="evenodd"/></svg></span><span class="hi sm" data-k="blue"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M11 31a13 13 0 0 1 26 0zM22.5 8h3v6h-3zM9.3 15.4l2.1-2.1 4.2 4.2-2.1 2.1zM36.6 13.3l2.1 2.1-4.2 4.2-2.1-2.1z" fill-rule="evenodd"/><path class="gb" d="M6 34h36v4H6z" fill-rule="evenodd"/></svg></span></span></div>
+      <h3>Nothing sneaks up on you</h3><p>Anything with a due date gets reminders and shows up on Today until you mark it done.</p>
+    </div>
+    <div class="card flow">
+      <div class="fl-chain"><span class="hi sm" data-k="blue"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M10 10h28a3 3 0 0 1 3 3v24a3 3 0 0 1-3 3H10a3 3 0 0 1-3-3V13a3 3 0 0 1 3-3zM11 19v17h26V19z" fill-rule="evenodd"/><path class="gb" d="M14 22h10v5H14zM24 29h10v5H24z" fill-rule="evenodd"/></svg></span><svg class="fl-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="fl-to"><span class="hi sm" data-k="ink"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M6 9h36v26H6zM9.5 12.5v19h29v-19zM14.5 35h3.5l-3 7h-3.5zM30 35h3.5l3 7H33z" fill-rule="evenodd"/><path class="gb" d="M13 27l7-7 5 5 9-9 2.2 2.2L25 29.4l-5-5-4.8 4.8z" fill-rule="evenodd"/></svg></span></span></div>
+      <h3>Notes land in the right place</h3><p>Open Whiteboard during class and it goes straight to that class's board.</p>
+    </div>
+    <div class="card flow">
+      <div class="fl-chain"><span class="hi sm" data-k="orange"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M24 9a15 15 0 1 0 0 30a15 15 0 1 0 0-30zM24 13a11 11 0 1 1 0 22a11 11 0 1 1 0-22z" fill-rule="evenodd"/><path class="gb" d="M24 24V15A9 9 0 0 1 31.8 28.5Z" fill-rule="evenodd"/></svg></span><svg class="fl-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="fl-to"><span class="hi sm" data-k="green"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M10 13h28a3 3 0 0 1 3 3v19a3 3 0 0 1-3 3H10a3 3 0 0 1-3-3V16a3 3 0 0 1 3-3z" fill-rule="evenodd"/><path class="gb" d="M29 21h12v9H29a4.5 4.5 0 0 1 0-9zM12 8h19l2 5H12z" fill-rule="evenodd"/></svg></span></span></div>
+      <h3>Bills count before they're paid</h3><p>Add dues or rent as a deadline with a price, and Wallet holds that money back from what's safe to spend.</p>
+    </div>
+    <div class="card flow">
+      <div class="fl-chain"><span class="hi sm" data-k="purple"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M33.64 13.51A15 15 0 1 1 14.36 13.51L17.25 16.96A10.5 10.5 0 1 0 30.75 16.96Z" fill-rule="evenodd"/><path class="gb" d="M11.6 10.2L21.2 10.7L20 20.2Z" fill-rule="evenodd"/></svg></span><svg class="fl-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="fl-to"><span class="hi sm" data-k="blue"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M11 31a13 13 0 0 1 26 0zM22.5 8h3v6h-3zM9.3 15.4l2.1-2.1 4.2 4.2-2.1 2.1zM36.6 13.3l2.1 2.1-4.2 4.2-2.1-2.1z" fill-rule="evenodd"/><path class="gb" d="M6 34h36v4H6z" fill-rule="evenodd"/></svg></span></span></div>
+      <h3>Sunday sets up the week</h3><p>Pick three must-dos and they stay pinned to the top of Today all week.</p>
+    </div>
+    <div class="card flow">
+      <div class="fl-chain"><span class="hi sm" data-k="orange"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M24 9a15 15 0 1 0 0 30a15 15 0 1 0 0-30zM24 13a11 11 0 1 1 0 22a11 11 0 1 1 0-22z" fill-rule="evenodd"/><path class="gb" d="M24 24V15A9 9 0 0 1 31.8 28.5Z" fill-rule="evenodd"/></svg></span><svg class="fl-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="fl-to"><span class="hi sm" data-k="ink"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M18 13l3 3-8 8 8 8-3 3L7 24zM30 13l-3 3 8 8-8 8 3 3 11-11z" fill-rule="evenodd"/><path class="gb" d="M26.5 9h4l-9 30h-4z" fill-rule="evenodd"/></svg></span><span class="hi sm" data-k="purple"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M13 7h3.5v34H13z" fill-rule="evenodd"/><path class="gb" d="M16.5 9H37l-5 7 5 7H16.5z" fill-rule="evenodd"/></svg></span></span></div>
+      <h3>Start from the assignment</h3><p>Open a deadline in Code or Milestones and its due countdown comes with it.</p>
+    </div>
+  </div>
+</section>
+
 <section class="wrap section" id="steps" aria-labelledby="steps-h">
   <h2 id="steps-h">What happens next</h2>
   <div class="steps">
@@ -242,35 +333,57 @@ footer{padding-top:96px;padding-bottom:48px}
   <p class="note">If Windows shows a warning, click <b>More info → Run anyway</b>. That goes away once the app is signed.</p>
 </section>
 
-<section class="wrap section" id="inside" aria-labelledby="inside-h">
-  <h2 id="inside-h">What's inside</h2>
-  <div class="features">
-    <div class="card feature">
-      <span class="tile sm orange"><svg class="glyph"><use href="#g-deadlines"/></svg></span>
-      <h3>Deadlines</h3><p>Everything due, with how much time is left.</p>
+<section class="wrap section" id="apps" aria-labelledby="apps-h">
+  <h2 id="apps-h">Every app</h2>
+  <p class="lede">Thirteen apps, one home screen. They all come with the download.</p>
+  <div class="apps-grid">
+    <div class="card app-card"><span class="hi" data-k="blue"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M11 31a13 13 0 0 1 26 0zM22.5 8h3v6h-3zM9.3 15.4l2.1-2.1 4.2 4.2-2.1 2.1zM36.6 13.3l2.1 2.1-4.2 4.2-2.1-2.1z" fill-rule="evenodd"/><path class="gb" d="M6 34h36v4H6z" fill-rule="evenodd"/></svg></span><h3>Today</h3><p>Your day on one screen: classes, what's due and your must-dos. After 8 PM it shows tomorrow.</p></div>
+    <div class="card app-card"><span class="hi" data-k="orange"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M24 9a15 15 0 1 0 0 30a15 15 0 1 0 0-30zM24 13a11 11 0 1 1 0 22a11 11 0 1 1 0-22z" fill-rule="evenodd"/><path class="gb" d="M24 24V15A9 9 0 0 1 31.8 28.5Z" fill-rule="evenodd"/></svg></span><h3>Deadlines</h3><p>Every due date in one list. Brightspace dates come in on their own, and anything else takes one line.</p></div>
+    <div class="card app-card"><span class="hi" data-k="blue"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M10 10h28a3 3 0 0 1 3 3v24a3 3 0 0 1-3 3H10a3 3 0 0 1-3-3V13a3 3 0 0 1 3-3zM11 19v17h26V19z" fill-rule="evenodd"/><path class="gb" d="M14 22h10v5H14zM24 29h10v5H24z" fill-rule="evenodd"/></svg></span><h3>Schedule</h3><p>Your weekly classes, labs and PSOs, with what's on now and what's next.</p></div>
+    <div class="card app-card"><span class="hi" data-k="purple"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M24 7c-7 0-11 5-11 12v8l-4 6h30l-4-6v-8c0-7-4-12-11-12z" fill-rule="evenodd"/><path class="gb" d="M19.5 35.5a4.5 4.5 0 0 0 9 0z" fill-rule="evenodd"/></svg></span><h3>Reminders</h3><p>Nudges that come more often as something gets close and keep coming once it's late. They wait while you're in class.</p></div>
+    <div class="card app-card"><span class="hi" data-k="purple"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M13 7h3.5v34H13z" fill-rule="evenodd"/><path class="gb" d="M16.5 9H37l-5 7 5 7H16.5z" fill-rule="evenodd"/></svg></span><h3>Milestones</h3><p>Break a project, paper or exam into small dated steps between now and the due date.</p></div>
+    <div class="card app-card"><span class="hi" data-k="blue"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M5 12c6-2 12-1 17.5 2v25C17 36 11 35 5 37zM25.5 14c5.5-3 11.5-4 17.5-2v25c-6-2-12-1-17.5 2z" fill-rule="evenodd"/><path class="gb" d="M33 9h5v13l-2.5-2-2.5 2z" fill-rule="evenodd"/></svg></span><h3>Syllabus</h3><p>Paste or drop in a syllabus. It finds the due dates, days off and grading weights for you.</p></div>
+    <div class="card app-card"><span class="hi" data-k="ink"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M10 26h7v13h-7zM20.5 18h7v21h-7z" fill-rule="evenodd"/><path class="gb" d="M31 9h7v30h-7z" fill-rule="evenodd"/></svg></span><h3>Grades</h3><p>Type in scores as they come back. See your grade and what you need on the rest for an A, B or C.</p></div>
+    <div class="card app-card"><span class="hi" data-k="green"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M10 13h28a3 3 0 0 1 3 3v19a3 3 0 0 1-3 3H10a3 3 0 0 1-3-3V16a3 3 0 0 1 3-3z" fill-rule="evenodd"/><path class="gb" d="M29 21h12v9H29a4.5 4.5 0 0 1 0-9zM12 8h19l2 5H12z" fill-rule="evenodd"/></svg></span><h3>Wallet</h3><p>Log spending against a monthly allowance and see what's safe to spend each day. No bank login.</p></div>
+    <div class="card app-card"><span class="hi" data-k="purple"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M33.64 13.51A15 15 0 1 1 14.36 13.51L17.25 16.96A10.5 10.5 0 1 0 30.75 16.96Z" fill-rule="evenodd"/><path class="gb" d="M11.6 10.2L21.2 10.7L20 20.2Z" fill-rule="evenodd"/></svg></span><h3>Weekly Reset</h3><p>A five-minute Sunday check: what's due, what's behind, and three must-dos for the week.</p></div>
+    <div class="card app-card"><span class="hi" data-k="ink"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M6 9h36v26H6zM9.5 12.5v19h29v-19zM14.5 35h3.5l-3 7h-3.5zM30 35h3.5l3 7H33z" fill-rule="evenodd"/><path class="gb" d="M13 27l7-7 5 5 9-9 2.2 2.2L25 29.4l-5-5-4.8 4.8z" fill-rule="evenodd"/></svg></span><h3>Whiteboard</h3><p>Pen, highlighter, shapes and text on graph paper, with a board for each class.</p></div>
+    <div class="card app-card"><span class="hi" data-k="ink"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M12 6h17l9 9v27H12z" fill-rule="evenodd"/><path class="gb" d="M29 6v9h9zM17 23h16v3H17zM17 30h11v3H17z" fill-rule="evenodd"/></svg></span><h3>PDF</h3><p>Write on a PDF and save a filled-in copy to turn in on Gradescope or Brightspace.</p></div>
+    <div class="card app-card"><span class="hi" data-k="ink"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M8 13h22V8l10 8-10 8v-5H8z" fill-rule="evenodd"/><path class="gb" d="M40 29H18v-5L8 32l10 8v-5h22z" fill-rule="evenodd"/></svg></span><h3>Transfer</h3><p>Drop a file in on one PC and it shows up on your others a few seconds later.</p></div>
+    <div class="card app-card"><span class="hi" data-k="ink"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M18 13l3 3-8 8 8 8-3 3L7 24zM30 13l-3 3 8 8-8 8 3 3 11-11z" fill-rule="evenodd"/><path class="gb" d="M26.5 9h4l-9 30h-4z" fill-rule="evenodd"/></svg></span><h3>Code</h3><p>Write and run Python with tables and charts, next to the assignment it's for.</p></div>
+  </div>
+</section>
+
+<section class="wrap section" id="yours" aria-labelledby="yours-h">
+  <h2 id="yours-h">Your stuff stays yours</h2>
+  <div class="trio">
+    <div class="card trust"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#121214" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19a4.5 4.5 0 0 0 0-9h-1.8A7 7 0 1 0 4 16.3"/><path d="M8 17l3 3 5-6"/></svg></span><h3>Synced to your account</h3><p>Sign in once and everything follows you to any PC you install GooseOS on.</p></div>
+    <div class="card trust"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#121214" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h.01M8.5 16.4a5 5 0 0 1 7 0M5 12.9a10 10 0 0 1 5.2-2.8M19 12.9a10 10 0 0 0-2-1.4M2 8.8a15 15 0 0 1 4.2-2.7M22 8.8A15 15 0 0 0 10.7 5M2 2l20 20"/></svg></span><h3>Works offline</h3><p>GooseOS keeps a copy of itself on your PC, so it opens and saves without internet and syncs when you're back.</p></div>
+    <div class="card trust"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#121214" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span><h3>Private by default</h3><p>Syllabus scans run on your PC, Wallet never asks for a bank login, and your files go to your own private storage.</p></div>
+  </div>
+</section>
+
+<section class="wrap section" id="specs" aria-label="What you need and what's new">
+  <div class="duo">
+    <div class="card list-card">
+      <span class="label">What you need</span>
+      <ul>
+        <li><b>Windows</b><span>Windows 10 or 11, 64-bit</span></li>
+        <li><b>Download</b><span>About 1 MB</span></li>
+        <li><b>No admin needed</b><span>It installs just for you</span></li>
+        <li><b>WebView2</b><span>Already on most PCs. The installer adds it if it's missing.</span></li>
+        <li><b>Internet</b><span>For signing in and syncing. Everything else works offline.</span></li>
+      </ul>
     </div>
-    <div class="card feature">
-      <span class="tile sm">
-        <svg class="ring" viewBox="0 0 108 108"><circle cx="54" cy="54" r="51" fill="none" stroke="#e2ded5" stroke-width="3"/><circle cx="54" cy="54" r="51" fill="none" stroke="#7d55d0" stroke-width="3" stroke-linecap="round" stroke-dasharray="256.3 400" transform="rotate(-90 54 54)"/></svg>
-        <svg class="glyph"><use href="#g-bell-dark"/></svg>
-      </span>
-      <h3>Reminders</h3><p>Nudges at the time you pick, like 2:00 · Email TA.</p>
-    </div>
-    <div class="card feature">
-      <span class="tile sm">
-        <svg class="ring" viewBox="0 0 108 108"><circle cx="54" cy="54" r="51" fill="none" stroke="#e2ded5" stroke-width="3"/><circle cx="54" cy="54" r="51" fill="none" stroke="#7d55d0" stroke-width="3" stroke-linecap="round" stroke-dasharray="214.7 400" transform="rotate(-90 54 54)"/></svg>
-        <svg class="glyph" viewBox="0 0 48 48"><path d="M13 7h3.5v34H13z" fill="#121214"/><path d="M16.5 9H37l-5 7 5 7H16.5z" fill="#7d55d0"/></svg>
-      </span>
-      <h3>Milestones</h3><p>Break a big thing into steps and watch the ring fill.</p>
-    </div>
-    <div class="card feature">
-      <span class="tile sm outline">
-        <svg class="glyph" viewBox="0 0 48 48"><path d="M6 9h36v26H6zM9.5 12.5v19h29v-19zM14.5 35h3.5l-3 7h-3.5zM30 35h3.5l3 7H33z" fill="#121214" fill-rule="evenodd"/><path d="M13 27l7-7 5 5 9-9 2.2 2.2L25 29.4l-5-5-4.8 4.8z" fill="#b4b4b9"/></svg>
-      </span>
-      <h3>Whiteboard</h3><p>Sketch, take notes and drop in photos from class.</p>
+    <div class="card list-card">
+      <span class="label">What's new<span class="ver">1.1</span></span>
+      <ul>
+        <li><b>Its own app</b><span>GooseOS now runs in its own Windows window instead of a browser tab.</span></li>
+        <li><b>A cleaner look</b><span>Every app was redesigned with flat cards and wide layouts that use your whole screen.</span></li>
+        <li><b>Class boards</b><span>Whiteboard opens the board for the class that's on right now.</span></li>
+        <li><b>Smarter reminders</b><span>Reminders wait while you're in class, and each one has a snooze button.</span></li>
+      </ul>
     </div>
   </div>
-  <p class="more">Plus Schedule, Syllabus, Wallet, Grades, Code, a PDF editor and more. They share data, so a deadline shows up wherever it matters.</p>
 </section>
 
 <section class="wrap section" id="faq" aria-labelledby="faq-h">
@@ -279,7 +392,16 @@ footer{padding-top:96px;padding-bottom:48px}
     <div><h3>Do I have to download anything?</h3><p>Yes. GooseOS is a desktop app, so you install it once and open it from your Start menu or taskbar.</p></div>
     <div><h3>Will I need to update it?</h3><p>Almost never. The app opens the live GooseOS, so you always have the newest version.</p></div>
     <div><h3>Why does Windows warn me?</h3><p>The app is not signed yet, so Windows does not recognize it. Click More info, then Run anyway.</p></div>
+    <div><h3>Can I use it on more than one PC?</h3><p>Yes. Install it on each one and sign in with the same account. Everything stays in sync.</p></div>
+    <div><h3>How do I uninstall it?</h3><p>Open Windows Settings, go to Apps, find GooseOS and click Uninstall. Your data stays in your account.</p></div>
     <div><h3>I'm on a Mac, Chromebook or phone.</h3><p>GooseOS is Windows-only for now. Open this page on a Windows PC to install it.</p></div>
+  </div>
+</section>
+<section class="wrap" aria-label="Download again">
+  <div class="card last">
+    <h2>Get your semester in one place</h2>
+    <p>Free download for Windows. Takes about a minute.</p>
+    <a class="cta" href="https://github.com/fwr3d/gooseos/releases/latest/download/GooseOS-Setup.exe"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 2.6l5.6-.8v5.5H1zM7.4 1.7L15 .6v6.7H7.4zM1 8.1h5.6v5.5L1 12.8zM7.4 8.1H15v7.3l-7.6-1.1z" fill="currentColor"/></svg><span>Download for Windows</span></a>
   </div>
 </section>
 </main>
@@ -287,7 +409,7 @@ footer{padding-top:96px;padding-bottom:48px}
 <footer class="wrap">
   <div class="foot">
     <a class="mark small" href="/" aria-label="GooseOS">Goose<svg aria-hidden="true"><use href="#goose"/></svg><span class="os">OS</span></a>
-    <nav><a href="#steps">How it works</a><a href="#faq">Questions</a></nav>
+    <nav><a href="#together">How it works</a><a href="#apps">Apps</a><a href="#faq">Questions</a></nav>
   </div>
 </footer>
 
