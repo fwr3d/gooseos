@@ -12,7 +12,7 @@ import * as files from "../../files.js";
 import * as sync from "../../sync.js";
 import * as store from "../../store.js";
 import { svg, appIcon } from "../../icons.js";
-import { kit, appBar, label as kLabel, popMenu } from "../kit.js";
+import { kit, appBar, label as kLabel, popMenu, ask } from "../kit.js";
 
 const APP = "transfer", M = 60e3, H = 60 * M, D = 24 * H;
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -109,12 +109,12 @@ async function renderNow() {
   $("#tr-body").innerHTML = `<div class="tr-cols">
     <div class="tr-left">
       ${!sync.enabled ? `<div class="ak-card tr-warn"><b>Sync is off</b><span>Transfer needs sync to reach your other devices. Files you add stay on this device.</span></div>`
-        : !signed ? `<div class="ak-card tr-warn"><b>Sign in to send files</b><span>Your phone and laptop both need to be signed in to the same account.</span><button class="ak-ghost sm" data-open="settings">Sign in</button></div>` : ""}
+        : !signed ? `<div class="ak-card tr-warn"><b>You're signed out</b><span>Files you add stay on this device until you sign in. Files from your other devices listed here came in before you signed out; new ones arrive once you sign in again (same account on your phone and laptop).</span><button class="ak-ghost sm" data-open="settings">Sign in</button></div>` : ""}
       <section class="ap-card tr-dropcard"><label class="tr-drop" id="tr-drop" tabindex="0">
         <input type="file" id="tr-pick" multiple hidden>
         <span class="tr-drop-ic">${svg("upload")}</span>
         <b>Drop files here</b>
-        <span class="tr-drop-s">They show up on your other devices a few seconds later. Paste a screenshot with Ctrl+V.</span>
+        <span class="tr-drop-s">${signed ? "They show up on your other devices a few seconds later." : "Saved on this device until you sign in."} Paste a screenshot with Ctrl+V.</span>
         <span class="ak-solid">Choose files</span>
         <span class="tr-drop-max">Up to 50 MB each</span>
       </label></section>
@@ -243,7 +243,7 @@ async function mount(el, ctx) {
     else if (act === "code") useInCode(f);
     else if (act === "save") { try { await files.download(id); } catch (err) { ctx0.toast(files.errorText(err)); } }
     else if (act === "pin") { await files.update(id, { pinned: !f.pinned }); ctx0.toast(f.pinned ? "Unpinned. It deletes 7 days after it was sent." : "Pinned. It stays until you delete it."); render(); }
-    else if (act === "del") { if (!confirm(`Delete “${f.name}” from all your devices?`)) return; await files.remove(id); ctx0.toast("Deleted."); render(); }
+    else if (act === "del") { if (!(await ask(`Delete “${f.name}”?`, "It's deleted from all your devices."))) return; await files.remove(id); ctx0.toast("Deleted."); render(); }
   });
   // drag and drop anywhere on the app, and paste
   el.addEventListener("dragover", e => { if ([...(e.dataTransfer?.types || [])].includes("Files")) { e.preventDefault(); el.classList.add("tr-over"); } });

@@ -18,9 +18,11 @@ function toast(msg, action) {
   let t = $(".toast");
   if (!t) { t = document.createElement("div"); t.className = "toast"; t.setAttribute("role", "status"); document.body.appendChild(t); }
   t.innerHTML = `<span>${esc(msg)}</span>`;
-  if (action) { const b = document.createElement("button"); b.textContent = action.label; b.onclick = action.run; t.appendChild(b); }
+  if (action) { const b = document.createElement("button"); b.textContent = action.label; b.onclick = () => { t.hidden = true; clearTimeout(toastT); action.run(); }; t.appendChild(b); }
   t.hidden = false; clearTimeout(toastT);
+  // toasts with a button (Undo, Reload) stay longer; "An update is ready" stays until used
   if (!action) toastT = setTimeout(() => (t.hidden = true), 2600);
+  else if (action.label !== "Reload") toastT = setTimeout(() => (t.hidden = true), 8000);
 }
 
 /* ---------- clock ---------- */
@@ -262,8 +264,19 @@ store.askPersistent();
 route();
 // background jobs (Reminders' scheduler) run whether or not their view is open
 for (const a of apps) if (a.start) { try { a.start({ store, toast, svg }); } catch (e) { console.error(e); } }
+// a small pill under the date when sync needs attention (opens Settings, where the details are)
+function drawSyncPill(s) {
+  const p = $("#hm-sync"); if (!p) return;
+  const show = s.status === "error" || s.status === "offline";
+  p.hidden = !show;
+  if (!show) return;
+  p.textContent = s.status === "error" ? "Sync problem · tap to see why" : SYNC_TEXT.offline;
+  p.classList.toggle("bad", s.status === "error");
+  p.setAttribute("aria-label", `${p.textContent}. Opens Settings.`);
+}
 sync.onStatus(s => {
   syncState = s;
+  drawSyncPill(s);
   if (!current) redrawHomeSoon();
   if (!$("#sheet").hidden && $("#sheet-title").textContent === "Settings") refreshSyncRows();
 });

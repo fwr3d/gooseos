@@ -13,6 +13,16 @@ const META = "meta";
 let dbPromise = null;
 const listeners = new Set();
 
+// How far this device's clock is from the server's (ms), measured by sync.js. A device whose clock
+// is set wrong would otherwise win (or lose) every edit, since the newest `updated` time wins.
+let clockOffset = (() => { try { return +localStorage.getItem("clock-offset") || 0; } catch (e) { return 0; } })();
+const now = () => Date.now() + clockOffset;
+/** Called by sync.js with (server time - device time). Differences under 2 minutes are ignored. */
+export function setClockOffset(ms) {
+  clockOffset = Math.abs(ms) > 2 * 60000 ? Math.round(ms) : 0;
+  try { localStorage.setItem("clock-offset", String(clockOffset)); } catch (e) { /* this visit only */ }
+}
+
 function open() {
   if (!dbPromise) {
     dbPromise = new Promise((resolve, reject) => {
@@ -63,13 +73,13 @@ export async function get(app, id) {
 }
 
 export async function put(app, id, data) {
-  const item = { app, id, data, updated: Date.now(), deleted: false, dirty: true };
+  const item = { app, id, data, updated: now(), deleted: false, dirty: true };
   await run([ITEMS], "readwrite", tx => { tx.objectStore(ITEMS).put(item); });
   emit({ app, ids: [id], source: "local" });
 }
 
 export async function remove(app, id) {
-  const item = { app, id, data: null, updated: Date.now(), deleted: true, dirty: true };
+  const item = { app, id, data: null, updated: now(), deleted: true, dirty: true };
   await run([ITEMS], "readwrite", tx => { tx.objectStore(ITEMS).put(item); });
   emit({ app, ids: [id], source: "local" });
 }
@@ -100,6 +110,11 @@ export async function markAllDirty() {
     const all = await req(st.getAll());
     for (const i of all) { i.dirty = true; st.put(i); }
   });
+}
+
+/** Forget every item on this device (used when a different account signs in). */
+export async function clearItems() {
+  await run([ITEMS], "readwrite", tx => { tx.objectStore(ITEMS).clear(); });
 }
 
 /** Merge rows from the cloud. Keeps whichever version is newer. */

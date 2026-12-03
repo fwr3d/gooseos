@@ -20,7 +20,7 @@
 // nothing added yet) is assumed to get the same average x, and we solve for x.
 import * as store from "../../store.js";
 import { svg, appIcon } from "../../icons.js";
-import { kit, appBar, label as kLabel, popMenu } from "../kit.js";
+import { kit, appBar, label as kLabel, popMenu, ask } from "../kit.js";
 import { courseColor } from "../deadlines/deadlines.js";
 
 const APP = "grades", D = 864e5;
@@ -187,7 +187,8 @@ async function renderNow() {
   root.classList.toggle("gr-none", !data.courses.length);
   const waiting = data.items.filter(i => isWaiting(i) && data.courses.some(c => c.id === i.course));
   const st = $("#gr-status");
-  st.innerHTML = data.courses.length ? `${data.courses.length} class${data.courses.length === 1 ? "" : "es"}${waiting.length ? ` · <b>${waiting.length} waiting on a score</b>` : ""}` : "";
+  // on a phone only the part that matters fits: the class count drops out when something is waiting
+  st.innerHTML = data.courses.length ? (waiting.length ? `<span class="ak-wide">${data.courses.length} class${data.courses.length === 1 ? "" : "es"} · </span><b>${waiting.length} waiting on a score</b>` : `${data.courses.length} class${data.courses.length === 1 ? "" : "es"}`) : "";
   st.hidden = !data.courses.length;
   renderList(data, course);
   if (course) renderCourse(course, data); else $("#gr-main").innerHTML = "";
@@ -482,7 +483,7 @@ function editWeights(course, g, settings) {
   f.querySelector('[data-act="addw"]').onclick = () => { f.querySelector(".gr-wrows").insertAdjacentHTML("beforeend", row()); wire(); rows().at(-1).querySelector("input").focus(); };
   const del = f.querySelector('[data-act="delclass"]');
   if (del) del.onclick = async () => {
-    if (!confirm(`Delete ${course.code} and its scores?`)) return;
+    if (!(await ask(`Delete ${course.code}?`, "Its scores and weights go too, on all your devices."))) return;
     close();
     const { items } = await loadAll();
     for (const i of items.filter(i => i.course === course.id)) await store.remove(APP, i.id);

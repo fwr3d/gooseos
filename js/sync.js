@@ -66,14 +66,25 @@ export async function createAccount(email, password) {
 
 export async function signOut() {
   const c = await getClient(); if (!c) return;
+  // send anything not uploaded yet, so it isn't lost if a different account signs in here next
+  if (navigator.onLine) await syncNow().catch(() => {});
   await c.auth.signOut();
   set({ status: "signed-out", email: null });
 }
 
 async function afterSignIn(user) {
-  // First sign-in on this device (or a different account): upload everything here and pull everything from scratch.
   const last = await store.getMeta("syncUser");
-  if (last !== user.id) {
+  if (last && last !== user.id) {
+    // A different account than last time: what's here belongs to the other account (and is in its
+    // cloud already), so start this one empty and pull its own data instead of uploading the other's.
+    await store.clearItems();
+    await store.setMeta("lastPulled", null);
+    await store.setMeta("syncUser", user.id);
+    location.reload();
+    return;
+  }
+  if (!last) {
+    // First sign-in on this device: upload what was made here before signing in, and pull everything.
     await store.markAllDirty();
     await store.setMeta("lastPulled", null);
     await store.setMeta("syncUser", user.id);
@@ -121,8 +132,11 @@ export async function syncNow() {
     for (let i = 0; i < out.length; i += 50) {
       const batch = out.slice(i, i + 50);
       const rows = batch.map(it => ({ user_id: user.id, app: it.app, id: it.id, data: it.deleted ? null : it.data, updated: it.updated, deleted: it.deleted }));
-      const { error } = await c.from(TABLE).upsert(rows, { onConflict: "user_id,app,id" });
+      const { data: back, error } = await c.from(TABLE).upsert(rows, { onConflict: "user_id,app,id" }).select("synced_at");
       if (error) throw error;
+      // synced_at is the server's clock at the moment of this write: use it to correct a wrong device clock
+      const at = back && back.length ? Date.parse(back[back.length - 1].synced_at) : NaN;
+      if (at) store.setClockOffset(at - Date.now());
       await store.markSynced(batch);
     }
     // pull

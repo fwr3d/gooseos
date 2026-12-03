@@ -12,7 +12,7 @@
 // It runs while GooseOS is open (an installed window counts, even minimized).
 import * as store from "../../store.js";
 import { svg, appIcon } from "../../icons.js";
-import { kit, appBar, label as kLabel } from "../kit.js";
+import { kit, appBar, label as kLabel, ask } from "../kit.js";
 import { courseColor } from "../deadlines/deadlines.js";
 import * as agenda from "../../agenda.js";
 import * as notify from "../../notify.js";
@@ -372,7 +372,7 @@ async function renderNow() {
   };
   const off = $("#rm-feed-off");
   if (off) off.onclick = async () => {
-    if (!confirm("Turn off your calendar link? Calendars subscribed to it will stop updating.")) return;
+    if (!(await ask("Turn off your calendar link?", "Calendars subscribed to it will stop updating.", "Turn off"))) return;
     try { await feed.remove(); ctx0.toast("Calendar link is off."); }
     catch (e) { console.error(e); ctx0.toast(e.message === "signed-out" ? "Sign in to sync to turn it off." : "Couldn't turn it off. Try again."); }
     render();

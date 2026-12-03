@@ -17,7 +17,7 @@
 import * as store from "../../store.js";
 import * as files from "../../files.js";
 import { svg } from "../../icons.js";
-import { kit, appBar, appDot, label, openOutside } from "../kit.js";
+import { kit, appBar, appDot, label, openOutside, ask } from "../kit.js";
 import { courseColor } from "../deadlines/deadlines.js";
 import { loadMilestones } from "../milestones/milestones.js";
 import { listDocs, saveDoc, parseQuestions, copyText } from "../milestones/workspace.js";
@@ -376,7 +376,7 @@ async function mount(el, ctx) {
       editing = id; ctx0.toast("Saved"); await load(); draw(); return;
     }
     if (e.target.closest("[data-del]")) {
-      if (!confirm("Delete this prompt?")) return;
+      if (!(await ask("Delete this prompt?"))) return;
       await store.remove(APP, editing); editing = null; await load(); draw();
     }
   });

@@ -61,6 +61,28 @@ export function linked({ app, title, sub = "", from = "", chip = "", tone = "", 
 /** A small caps section label with optional right side text. */
 export const label = (text, right = "") => `<div class="ak-label"><span>${esc(text)}</span>${right ? `<span class="ak-label-r">${right}</span>` : ""}</div>`;
 
+/**
+ * An in-app yes/no question, used in place of the browser's confirm box (which looks out of place,
+ * especially in the Windows app). Resolves true when the yes button is pressed.
+ */
+export function ask(title, text = "", yes = "Delete", { danger = true } = {}) {
+  return new Promise(resolve => {
+    const host = document.querySelector("section.view:not([hidden])") || document.body;
+    const back = document.createElement("div"); back.className = "ap-back";
+    back.innerHTML = `<form class="ap-sheet" role="alertdialog" aria-modal="true" aria-label="${esc(title)}"><h2>${esc(title)}</h2>${text ? `<p class="note">${esc(text)}</p>` : ""}
+      <div class="acts"><button type="button" class="pill-btn secondary" data-no>Cancel</button><button class="pill-btn${danger ? " danger" : ""}">${esc(yes)}</button></div></form>`;
+    host.appendChild(back);
+    const f = back.querySelector("form");
+    const key = e => { if (e.key === "Escape") { e.stopPropagation(); done(false); } };
+    const done = v => { back.remove(); document.removeEventListener("keydown", key, true); resolve(v); };
+    back.addEventListener("click", e => { if (e.target === back) done(false); });
+    f.querySelector("[data-no]").onclick = () => done(false);
+    f.onsubmit = e => { e.preventDefault(); done(true); };
+    document.addEventListener("keydown", key, true);
+    f.querySelector("[data-no]").focus();
+  });
+}
+
 /** A small menu under a button. items: [{ label, icon?, run, danger? }] (falsy items are skipped). */
 export function popMenu(anchor, items) {
   const host = anchor.closest(".ak") || document.body;

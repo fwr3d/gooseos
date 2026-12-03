@@ -24,7 +24,7 @@ import { loadTemplates, openCreator, stepsFromPlan } from "./templates.js";
 import { listDocs, saveDoc, removeDoc, moveDocs, copyText, renderMd, openDocEditor, KINDS } from "./workspace.js";
 import { wireChecks } from "../../md.js";
 import { classNotesInto } from "../schedule/class.js";
-import { kit, appBar, linked as linkedCard, label as kLabel } from "../kit.js";
+import { kit, appBar, linked as linkedCard, label as kLabel, ask } from "../kit.js";
 import { appIcon } from "../../icons.js";
 import { openPractice, marksOf } from "./practice.js";
 import { openPrompts, promptContext, defaultPrompt } from "./prompts.js";
@@ -794,7 +794,7 @@ async function mount(el, ctx) {
     if (act === "file") { openAttachment(e.target.closest("[data-fid]").dataset.fid); return; }
     if (act === "fdel") {
       const fid = e.target.closest("[data-fid]").dataset.fid, f = await files.get(fid);
-      if (f && confirm(`Remove ${f.name}? It's deleted from all your devices.`)) { await files.remove(fid); renderDetail(id); }
+      if (f && await ask(`Remove ${f.name}?`, "It's deleted from all your devices.", "Remove")) { await files.remove(fid); renderDetail(id); }
       return;
     }
     if (act === "fstep") return;

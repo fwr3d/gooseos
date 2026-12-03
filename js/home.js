@@ -226,7 +226,7 @@ const WIDGETS = {
     const weekN = next.filter(x => x.due < now + 7 * D).length;
     return { open: "deadlines", label: "Deadlines", html: `${lb("var(--hm-orange)", "Deadlines", late.length ? `${late.length} late` : weekN ? `${weekN} this week` : "", late.length ? LATE : "")}
       <span class="hw-rows">${list.length ? list.map(x => row(esc(x.title), esc(when(x.due, now)), x.due >= now && x.due - now < 24 * H ? LATE : "")).join("")
-        : `<span class="hw-sub">Nothing due. Add one with the search button.</span>`}</span>` };
+        : `<span class="hw-sub">Nothing due. Add one with the magnifier button below.</span>`}</span>` };
   },
   // the class going on or the next one, with what's due for it soon
   class(d) {

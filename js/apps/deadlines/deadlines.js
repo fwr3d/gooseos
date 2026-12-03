@@ -450,7 +450,15 @@ function openEdit(d) {
   back.addEventListener("click", e => { if (e.target === back) close(); });
   f.querySelector('[data-act="cancel"]').onclick = close;
   const del = f.querySelector('[data-act="del"]');
-  if (del) del.onclick = async () => { close(); await forget(d); await store.remove(APP, d.id); ctx0.toast(`Deleted “${d.title}”`); render(); };
+  if (del) del.onclick = async () => {
+    close();
+    const raw = await store.get(APP, d.id);
+    await forget(d); await store.remove(APP, d.id); render();
+    ctx0.toast(`Deleted “${d.title}”`, raw && { label: "Undo", run: async () => {
+      if (d.source === "brightspace") await store.remove(GONE, d.id);
+      await store.put(APP, d.id, raw); render();
+    } });
+  };
   const code = f.querySelector('[data-act="code"]');
   if (code) {
     store.list("code").then(ps => { if (ps.some(p => p.data && p.data.deadline === d.id)) code.lastChild.textContent = " Keep working in Code"; }).catch(() => {});

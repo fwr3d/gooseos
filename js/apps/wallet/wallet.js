@@ -279,7 +279,7 @@ function renderBudget(st) {
   const todayPct = Math.round(Math.min(1, daysBetween(per.start, Date.now()) / Math.max(1, per.days)) * 100);
   $("#wl-body").innerHTML = `<div class="wl-cols"><div class="wl-main">
     <section class="ak-card wl-hero"><div class="wl-hero-l">
-      <span class="ak-label"><span>Safe to spend</span></span>
+      <span class="ak-label"><span>${left < 0 ? "Over budget" : "Safe to spend"}</span></span>
       <div class="wl-big ${left < 0 ? "over" : ""}">${left < 0 ? `${whole(left)}<span>over for the month</span>` : `${daily(perDay)}<span>/day</span>`}</div>
       ${st.showWeek ? `<div class="wl-wk">${meter(weekSpent, weekShare, st.weekTone)}
       <div class="wl-sub"><span>This week <b>${money(weekSpent)}</b> of ${whole(weekShare)}</span><span>${weekLeft >= 0 ? `${whole(weekLeft)} left${daysBetween(Date.now(), weekEnd) > 1 ? ` through ${lastWeekDay}` : " today"}` : `${whole(weekLeft)} over this week`}</span></div></div>`
@@ -485,15 +485,15 @@ async function widget(el) {
   const st = await status();
   if (!st) { el.innerHTML = `<span class="h-k">Wallet</span><span class="h-t">Set up your monthly money</span>`; return; }
   const [used, cap, tone] = st.showWeek ? [st.weekSpent, st.weekShare, st.weekTone] : [st.base.cents - st.left, st.base.cents, st.tone];
-  el.innerHTML = `<span class="h-k">Safe to spend</span><span class="h-big">${st.left < 0 ? whole(st.left) : daily(st.perDay)}<small>${st.left < 0 ? " over" : "/day"}</small></span>
+  el.innerHTML = `<span class="h-k">${st.left < 0 ? "Over budget" : "Safe to spend"}</span><span class="h-big">${st.left < 0 ? whole(st.left) : daily(st.perDay)}<small>${st.left < 0 ? " over" : "/day"}</small></span>
     <span class="h-t">${st.left < 0 ? "over for the month" : `${whole(st.left)} left this month`}</span>
     <span class="h-s">${st.showWeek ? `This week ${whole(st.weekSpent)} of ${whole(st.weekShare)}` : `${st.daysLeft} days left in ${periodName(st.per, st.s.payday)}`}</span>
     <span class="h-meter"><i style="width:${cap > 0 ? Math.min(100, Math.max(0, Math.round(used / cap * 100))) : 100}%;background:${toneColor(tone)}"></i></span>`;
 }
 async function summary() {
   const st = await status(); if (!st) return null;
-  return { label: "Safe to spend", value: st.left < 0 ? `${whole(st.left)} over` : `${daily(st.perDay)}/day`,
-    sub: st.left < 0 ? `over for ${periodName(st.per, st.s.payday)}` : `${whole(st.left)} left this month · ${st.daysLeft} days`,
+  return { label: st.left < 0 ? "Over budget" : "Safe to spend", value: st.left < 0 ? `${whole(st.left)} over` : `${daily(st.perDay)}/day`,
+    sub: st.left < 0 ? `for ${periodName(st.per, st.s.payday)}` : `${whole(st.left)} left this month · ${st.daysLeft} days`,
     pct: st.base.cents > 0 ? Math.min(100, Math.max(0, Math.round((st.base.cents - st.left) / st.base.cents * 100))) : 100, tone: st.tone, open: "#wallet" };
 }
 /** The Sunday 7 PM recap ping, for Reminders. */

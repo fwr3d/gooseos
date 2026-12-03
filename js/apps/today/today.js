@@ -8,7 +8,7 @@
 // summary() contract, for any app: -> { label, value, sub?, pct? (0-100), tone?: "good"|"warn"|"bad", open? } or null
 import * as store from "../../store.js";
 import { svg, appIcon } from "../../icons.js";
-import { kit, appBar, label as kLabel } from "../kit.js";
+import { kit, appBar, label as kLabel, ask } from "../kit.js";
 import { courseColor } from "../deadlines/deadlines.js";
 import apps from "../index.js";
 import * as agenda from "../../agenda.js";
@@ -152,7 +152,7 @@ async function renderNow() {
 
   const st = $("#td-status");
   if (st) st.hidden = false;
-  if (st) st.textContent = evening ? `${timeOnly(now)} · Tomorrow view` : `${timeOnly(now)} · Tomorrow view at 8 PM`;
+  if (st) st.textContent = evening ? `${timeOnly(now)} · Showing tomorrow` : `${timeOnly(now)} · Switches to tomorrow at 8 PM`;
   const sec = (name, n, body, cls = "") => `<section class="td-sec ${cls}" aria-label="${esc(name)}">${kLabel(name, n)}${body}</section>`;
 
   parts.push(`<header class="td-head"><div><div class="td-eyebrow">${evening ? "Tonight, getting ready for" : "Today"}</div><h2>${esc(dateText)}</h2></div>
@@ -226,7 +226,7 @@ async function mount(el, ctx) {
     if (b.dataset.act === "anytime-more") { showAllAnytime = !showAllAnytime; render(); return; }
     if (b.dataset.act === "old-done") {
       const g = await gather();
-      if (!g.oldLate.length || !confirm(`Mark ${g.oldLate.length} old overdue item${g.oldLate.length === 1 ? "" : "s"} as done?`)) return;
+      if (!g.oldLate.length || !(await ask(`Mark ${g.oldLate.length} old overdue item${g.oldLate.length === 1 ? "" : "s"} as done?`, "", "Mark done", { danger: false }))) return;
       for (const i of g.oldLate) await agenda.complete(i.key);
       showOld = false; ctx0.toast(`Marked ${g.oldLate.length} done.`); render(); return;
     }

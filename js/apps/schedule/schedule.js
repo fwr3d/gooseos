@@ -8,7 +8,7 @@
 //   app "schedule", item "semester": { start, end (ms), breaks: [{ id, label, from, to }] }
 import * as store from "../../store.js";
 import { svg, appIcon } from "../../icons.js";
-import { kit, appBar, label as kLabel } from "../kit.js";
+import { kit, appBar, label as kLabel, ask } from "../kit.js";
 import { courseColor } from "../deadlines/deadlines.js";
 
 const APP = "schedule";
@@ -369,7 +369,13 @@ function openCourse(c) {
     if (act === "cancel") close();
     else if (act === "add-meet") f.querySelector(".sc-meets").insertAdjacentHTML("beforeend", meetingEditor({ id: uid(), days: "", start: "", end: "", room: "", kind: "lab" }));
     else if (act === "rm-meet") b.closest(".sc-meet").remove();
-    else if (act === "del") { close(); await store.remove(COURSES, c.id); ctx0.toast(`Deleted ${c.code}`); render(); }
+    else if (act === "del") {
+      if (!(await ask(`Delete ${c.code}?`, "Its meeting times go too. Grades, Deadlines and Today won't link to it anymore."))) return;
+      close();
+      const raw = await store.get(COURSES, c.id);
+      await store.remove(COURSES, c.id); render();
+      ctx0.toast(`Deleted ${c.code}`, raw && { label: "Undo", run: async () => { await store.put(COURSES, c.id, raw); render(); } });
+    }
   });
   f.onsubmit = async e => {
     e.preventDefault();

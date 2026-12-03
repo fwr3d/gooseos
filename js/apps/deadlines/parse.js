@@ -4,15 +4,18 @@
 //   list     first word if it's a list name ("frat dues fri"), or "#name" anywhere ("call mom #personal")
 //   course   first word if it's a known course (or looks like one: "cs", "ma261", "CS 18000")
 //   source   "gradescope"/"gs", "ed", "brightspace"/"bs" anywhere in the text
-//   day      today, tonight, tomorrow/tmrw, mon..sun, next fri, 11/20, nov 20, 20 nov, in 3 days
-//   time     11:59, 11:59pm, 9am, noon, midnight (no am/pm: 1-7 → pm, 11:59 → pm)
+//   day      today, tonight, tomorrow/tmrw, yesterday, mon..sun, next fri, next week, 11/20, nov 20, 20 nov,
+//            in 3 days, in 2 weeks, in a week
+//   time     11:59, 11:59pm, 9am, noon, midnight, eod, morning (9 AM), afternoon (3 PM), evening (7 PM)
+//            (no am/pm: 1-7 → pm, 11:59 → pm)
 // With no day, it's due today if the time is still ahead, otherwise tomorrow. With no time, 11:59 PM.
 
 const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 const DAY_ALIASES = { sun: 0, sunday: 0, mon: 1, monday: 1, tue: 2, tues: 2, tuesday: 2, wed: 3, weds: 3, wednesday: 3, thu: 4, thur: 4, thurs: 4, thursday: 4, fri: 5, friday: 5, sat: 6, saturday: 6 };
 const MONTHS = { jan: 0, january: 0, feb: 1, february: 1, mar: 2, march: 2, apr: 3, april: 3, may: 4, jun: 5, june: 5, jul: 6, july: 6, aug: 7, august: 7, sep: 8, sept: 8, september: 8, oct: 9, october: 9, nov: 10, november: 10, dec: 11, december: 11 };
 const SOURCES = { gradescope: "gradescope", gs: "gradescope", ed: "ed", edstem: "ed", brightspace: "brightspace", bs: "brightspace", d2l: "brightspace" };
-const FILLER = new Set(["due", "by", "at", "on", "@", "is", "for", "the"]);
+const PARTS = { morning: 9, afternoon: 15, evening: 19 };
+const FILLER =new Set(["due", "by", "at", "on", "@", "is", "for", "the"]);
 // common department codes, so "ma" or "phys" counts as a course even before you've used it
 const DEPTS = new Set(["cs", "ma", "math", "phys", "chm", "chem", "engl", "ece", "me", "ae", "aae", "ie", "ce", "che", "bme", "engr", "enge", "stat", "econ", "biol", "bio", "hist", "psy", "comm", "mgmt", "pol", "phil", "tech", "cnit", "it", "art", "ent", "eaps", "hk", "nutr", "soc", "spch", "ece", "mse", "abe", "bcm", "nuc"]);
 
@@ -28,7 +31,7 @@ export function normCourse(s) {
 function parseTime(tok, next) {
   let m;
   if (tok === "noon") return { h: 12, m: 0, used: 1 };
-  if (tok === "midnight") return { h: 23, m: 59, used: 1 };
+  if (tok === "midnight" || tok === "eod") return { h: 23, m: 59, used: 1 };
   if ((m = tok.match(/^(\d{1,2})(?::(\d{2}))?(am|pm|a|p)?$/))) {
     let h = +m[1], mi = m[2] ? +m[2] : 0, ap = m[3], used = 1;
     if (!ap && (next === "am" || next === "pm")) { ap = next; used = 2; }
@@ -84,6 +87,9 @@ export function parseCapture(text, now = new Date(), knownCourses = [], knownLis
     if (day === null) {
       if (w === "today" || w === "tonight" || w === "tn") { day = new Date(today); used[i] = true; if (w === "tonight" && !time) time = { h: 23, m: 59, soft: true }; continue; }
       if (w === "tomorrow" || w === "tmrw" || w === "tmr" || w === "tom") { day = new Date(today); day.setDate(day.getDate() + 1); used[i] = true; continue; }
+      if (w === "yesterday" || w === "yday") { day = new Date(today); day.setDate(day.getDate() - 1); used[i] = true; continue; }
+      if (w === "next" && (nx === "week" || nx === "wk")) { day = new Date(today); day.setDate(day.getDate() + 7); used[i] = used[i + 1] = true; i++; continue; }
+      if (w === "in" && (/^\d+$/.test(nx || "") || nx === "a") && /^(week|weeks|wk|wks|w)$/.test(lower[i + 2] || "")) { day = new Date(today); day.setDate(day.getDate() + 7 * (nx === "a" ? 1 : +nx)); used[i] = used[i + 1] = used[i + 2] = true; i += 2; continue; }
       if (w === "next" && nx in DAY_ALIASES) { const t = DAY_ALIASES[nx]; day = new Date(today); let d = (t - day.getDay() + 7) % 7 || 7; day.setDate(day.getDate() + d + 7); used[i] = used[i + 1] = true; i++; continue; }
       if (w in DAY_ALIASES) { const t = DAY_ALIASES[w]; day = new Date(today); day.setDate(day.getDate() + ((t - day.getDay() + 7) % 7)); used[i] = true; day._weekday = true; continue; }
       if (w === "in" && /^\d+$/.test(nx || "") && /^(day|days|d)$/.test(lower[i + 2] || "")) { day = new Date(today); day.setDate(day.getDate() + +nx); used[i] = used[i + 1] = used[i + 2] = true; i += 2; continue; }
@@ -96,6 +102,8 @@ export function parseCapture(text, now = new Date(), knownCourses = [], knownLis
       if (/^\d{1,2}(st|nd|rd|th)?$/.test(w) && (nx in MONTHS) && !/^\d{1,2}(st|nd|rd|th)?$/.test(lower[i + 2] || "")) { day = new Date(today.getFullYear(), MONTHS[nx], parseInt(w)); if (day < today - 60 * 864e5) day.setFullYear(day.getFullYear() + 1); used[i] = used[i + 1] = true; i++; continue; }
     }
     if (!time || time.soft) {
+      // "tomorrow morning", "fri evening": only right after a day, so "morning run" stays a title
+      if (day && i > 0 && used[i - 1] && w in PARTS) { time = { h: PARTS[w], m: 0, used: 1 }; used[i] = true; continue; }
       // a plain number right after a day is a time: "sat 5" → Sat 5 PM
       if (day && i > 0 && used[i - 1] && /^\d{1,2}$/.test(w) && +w >= 1 && +w <= 12) {
         let h = +w; if (h >= 1 && h <= 7) h += 12; if (h === 12) h = 12;

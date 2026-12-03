@@ -58,6 +58,7 @@
   .ak .ak-status{flex:0 1 auto;min-width:32px}
   .ak .ak-status{height:30px;line-height:28px;padding:0 11px;font-size:12.5px}
   .ak .ak-circle{width:36px;height:36px}
+  .ak .ak-wide{display:none}
 }
 
 /* ---------- body, cards, labels ---------- */
