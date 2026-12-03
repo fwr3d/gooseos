@@ -2,7 +2,7 @@
 // Rebuilds lines from where text sits on the page, so schedule tables stay one row per line.
 
 let pdfjsPromise = null;
-function loadPdfjs() {
+export function loadPdfjs() {
   if (!pdfjsPromise) {
     pdfjsPromise = import("../../vendor/pdfjs/pdf.min.mjs").then(pdfjs => {
       pdfjs.GlobalWorkerOptions.workerSrc = new URL("../../vendor/pdfjs/pdf.worker.min.mjs", import.meta.url).href;

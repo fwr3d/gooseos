@@ -9,17 +9,28 @@
 //   doc, ref: the notes panel's doc and whether it's open (js/notes-panel.js).
 // Each stroke is { t, c, w, p: [x, y, ...], s?, e?, d? } in board coordinates.
 //   e: arrowheads on a line or arrow (0 none, 1 end, 2 start, 3 both); d: 1 dashed, 2 dotted.
+//   a0, a1: a line or arrow end stuck to a block, { b: block id, k?: port } ("n" is a node's next
+//   pointer, "0".."n" a bucket slot). The end follows the block when it moves.
+// An image (a slide, screenshot or photo): { t: "img", f: file id (js/files.js, scope "whiteboard"),
+//   p: [x0, y0, x1, y1], n?: label like "Slide 12", lock?: true }. Locked images sit under the ink
+//   and can't be picked, erased or moved until unlocked. Images are always drawn under everything else.
+// A block (diagram piece): { t: "blk", k: "node" | "tree" | "arr" | "frame" | "bucket" | "null",
+//   id, c, p: [x, y] (top left), v: [cell texts] }. A frame's v is [title, name1, value1, name2, value2, ...].
 // Pan/zoom position is kept per device only (localStorage), so it doesn't sync.
 import { svg, appIcon } from "../../icons.js";
 import { kit } from "../kit.js";
 import { loadCourses, isInClass } from "../schedule/schedule.js";
 import { notesPanel } from "../../notes-panel.js";
+import * as files from "../../files.js";
+import { loadPdfjs } from "../syllabus/pdftext.js";
 
 const APP = "whiteboard";
 
 const TOOLS = [["hand", "Move (Space)", "hand"], ["select", "Select and edit (S)", "mousePointer"], ["pen", "Pen (P)", "pencil"], ["hl", "Highlighter (H)", "highlighter"], ["eraser", "Eraser (E)", "eraser"], ["sep"],
-  ["line", "Line (L)", "slash"], ["arrow", "Arrow (A)", "moveUpRight"], ["rect", "Rectangle (R)", "square"], ["ell", "Circle (O)", "circle"], ["text", "Text (T)", "type"]];
-const KEYMAP = { v: "hand", s: "select", p: "pen", h: "hl", e: "eraser", l: "line", a: "arrow", r: "rect", o: "ell", t: "text" };
+  ["blk", "Blocks: lists, trees, arrays (B)", "blocks"], ["line", "Line (L)", "slash"], ["arrow", "Arrow (A)", "moveUpRight"], ["rect", "Rectangle (R)", "square"], ["ell", "Circle (O)", "circle"], ["text", "Text (T)", "type"]];
+const KEYMAP = { v: "hand", s: "select", p: "pen", h: "hl", e: "eraser", b: "blk", l: "line", a: "arrow", r: "rect", o: "ell", t: "text" };
+const KINDS = [["node", "Node"], ["tree", "Tree"], ["arr", "Array"], ["frame", "Frame"], ["bucket", "Bucket"], ["null", "null"]];
+const MONO = "ui-monospace, Menlo, Consolas, monospace";
 const COLORS = ["ink", "#2f5bea", "#e5484d", "#22a45d", "#f2a20c", "#8b5cf6", "#0ea5b7", "#ec4899"];
 const HL_COLORS = ["#ffe45c", "#7ee08a", "#7cc8ff", "#ff9ec3", "#ffb35c"];
 const SIZES = [2, 4, 8];
@@ -52,6 +63,9 @@ let clip = null, pastes = 0;   // Ctrl+C / Ctrl+V
 const ends = { line: 0, arrow: 1 };
 let dash = 0;
 let notes = null;  // the notes panel
+let blkKind = "node";   // which block the Blocks tool puts down
+let cellEd = null;      // the block cell being typed in: { el, s, i, before }
+const imgs = new Map(); // file id -> ImageBitmap, or "wait" / "bad"
 
 /* ---------- boards ---------- */
 function newBoard(name, extra = {}) {
@@ -84,7 +98,7 @@ function save(now) {
   setStatus("saving");
   clearTimeout(saveT);
   const b = board;
-  const go = () => ctx0.store.put(APP, b.id, dataOf(b)).then(() => setStatus("saved")).catch(() => setStatus("error"));
+  const go = () => { follow(b.strokes); ctx0.store.put(APP, b.id, dataOf(b)).then(() => setStatus("saved")).catch(() => setStatus("error")); };
   if (now) go(); else saveT = setTimeout(go, 400);
 }
 function setStatus(s) {
@@ -110,12 +124,12 @@ function renderBar() {
   if (notes) notes.paint();
   drawPages();
 }
-function switchTo(b) { commitText(); sel = null; picked = []; board = b; undoStack = []; redoStack = []; loadView(); renderBar(); redraw(); }
+function switchTo(b) { commitCell(); commitText(); sel = null; picked = []; board = b; undoStack = []; redoStack = []; loadView(); renderBar(); redraw(); }
 
 /* ---------- undo ---------- */
 function snapshot() { undoStack.push(JSON.stringify(board.strokes)); if (undoStack.length > 60) undoStack.shift(); redoStack = []; updateUndo(); }
-function undo() { if (!undoStack.length) return; commitText(); redoStack.push(JSON.stringify(board.strokes)); board.strokes = JSON.parse(undoStack.pop()); sel = null; picked = []; drawStyles(); redraw(); save(); updateUndo(); }
-function redo() { if (!redoStack.length) return; undoStack.push(JSON.stringify(board.strokes)); board.strokes = JSON.parse(redoStack.pop()); sel = null; picked = []; drawStyles(); redraw(); save(); updateUndo(); }
+function undo() { commitCell(); if (!undoStack.length) return; commitText(); redoStack.push(JSON.stringify(board.strokes)); board.strokes = JSON.parse(undoStack.pop()); sel = null; picked = []; drawStyles(); redraw(); save(); updateUndo(); }
+function redo() { commitCell(); if (!redoStack.length) return; undoStack.push(JSON.stringify(board.strokes)); board.strokes = JSON.parse(redoStack.pop()); sel = null; picked = []; drawStyles(); redraw(); save(); updateUndo(); }
 function updateUndo() { $("#wb-undo").disabled = !undoStack.length; $("#wb-redo").disabled = !redoStack.length; }
 
 /* ---------- drawing ---------- */
@@ -164,7 +178,120 @@ function drawBg(c, v, w, h, bgCol, dotCol, bg) {
 const DASH = (d, w) => d === 1 ? [w * 3 + 4, w * 2.5 + 4] : d === 2 ? [0.01, w * 2.2 + 3] : [];
 const endsOf = s => s.e ?? (s.t === "arrow" ? 1 : 0);
 function head(c, x, y, a, L) { c.beginPath(); c.moveTo(x - L * Math.cos(a - .45), y - L * Math.sin(a - .45)); c.lineTo(x, y); c.lineTo(x - L * Math.cos(a + .45), y - L * Math.sin(a + .45)); c.stroke(); }
+/* ---------- images ---------- */
+// The picture itself lives in Files; the board keeps its id. Decoded once per device and kept here.
+function imgOf(f) {
+  const have = imgs.get(f);
+  if (have) return typeof have === "string" ? null : have;
+  imgs.set(f, "wait");
+  files.blob(f).then(b => createImageBitmap(b)).then(bm => { imgs.set(f, bm); req(); thumbsSoon(); }).catch(() => imgs.set(f, "bad"));
+  return null;
+}
+let thumbT = null;
+const thumbsSoon = () => { clearTimeout(thumbT); thumbT = setTimeout(() => { if (root && !$("#wb-pages").hidden) drawPages(); }, 300); };
+const boxOf = p => ({ x: Math.min(p[0], p[2]), y: Math.min(p[1], p[3]), w: Math.abs(p[2] - p[0]), h: Math.abs(p[3] - p[1]) });
+function drawImg(c, s) {
+  const b = boxOf(s.p), bm = imgOf(s.f);
+  c.globalAlpha = 1; c.setLineDash([]);
+  if (bm) c.drawImage(bm, b.x, b.y, b.w, b.h);
+  else {   // still loading (or gone): a quiet placeholder the same size
+    c.fillStyle = css("--board-dot") || "#ccc"; c.globalAlpha = .25; c.fillRect(b.x, b.y, b.w, b.h); c.globalAlpha = 1;
+    c.strokeStyle = css("--board-dot") || "#ccc"; c.lineWidth = 1.5; c.strokeRect(b.x, b.y, b.w, b.h);
+  }
+}
+/** Images first, so ink always sits on top of slides. */
+const layered = list => { const im = list.filter(s => s.t === "img"); return im.length ? [...im, ...list.filter(s => s.t !== "img")] : list; };
+
+/* ---------- blocks ---------- */
+/** A block's box, the cells you can type in, and its ports (where an arrow can start). */
+function blkBox(s) {
+  const [x, y] = s.p, v = s.v || [];
+  if (s.k === "node") return { x, y, w: 104, h: 52, cells: [{ x, y, w: 62, h: 52, i: 0 }], ports: [[x + 83, y + 26, "n"]] };
+  if (s.k === "tree") return { x, y, w: 56, h: 56, round: true, cells: [{ x, y, w: 56, h: 56, i: 0 }], ports: [] };
+  if (s.k === "arr") { const n = Math.max(1, v.length); return { x, y, w: n * 58, h: 52, cells: [...Array(n)].map((_, i) => ({ x: x + i * 58, y, w: 58, h: 52, i })), ports: [] }; }
+  if (s.k === "bucket") { const n = Math.max(1, v.length); return { x, y, w: 96, h: n * 40, cells: [...Array(n)].map((_, i) => ({ x: x + 32, y: y + i * 40, w: 64, h: 40, i, tw: 46 })), ports: [...Array(n)].map((_, i) => [x + 86, y + i * 40 + 20, String(i)]) }; }
+  if (s.k === "frame") {
+    const rows = Math.max(1, Math.ceil((v.length - 1) / 2)), cells = [{ x, y, w: 190, h: 36, i: 0, left: true, mono: true }];
+    for (let r = 0; r < rows; r++) { const yy = y + 36 + r * 34; cells.push({ x, y: yy, w: 95, h: 34, i: 1 + r * 2, left: true, mono: true }, { x: x + 95, y: yy, w: 95, h: 34, i: 2 + r * 2, right: true, mono: true }); }
+    return { x, y, w: 190, h: 36 + rows * 34 + 6, cells, ports: [] };
+  }
+  return { x, y, w: 56, h: 36, cells: [], ports: [] };   // null
+}
+const BLK_START = { node: [""], tree: [""], arr: ["", "", "", ""], frame: ["", "", ""], bucket: ["", "", "", ""], null: [] };
+function drawBlk(c, s, ink) {
+  const bx = blkBox(s), col = !s.c || s.c === "ink" ? ink : s.c, muted = css("--muted") || "#888", font = css("--f-ui") || "system-ui", v = s.v || [];
+  const { x, y, w, h } = bx;
+  c.save(); c.globalAlpha = 1; c.setLineDash([]); c.lineWidth = 2.5; c.lineJoin = "round"; c.strokeStyle = col; c.fillStyle = css("--panel") || "#fff";
+  const box = (bx_, by, bw, bh, r) => { c.beginPath(); if (c.roundRect) c.roundRect(bx_, by, bw, bh, r); else c.rect(bx_, by, bw, bh); c.fill(); c.stroke(); };
+  const seg = (x1, y1, x2, y2, lw = 2.5) => { c.lineWidth = lw; c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); c.lineWidth = 2.5; };
+  const write = (t, cell, size, color = col, weight = 500) => {
+    t = String(t ?? ""); if (!t || (cellEd && cellEd.s === s && cellEd.i === cell.i)) return;
+    const fam = cell.mono ? MONO : font, room = (cell.tw || cell.w) - 12; let fs = size;
+    c.font = `${weight} ${fs}px ${fam}`;
+    while (fs > 10 && c.measureText(t).width > room) { fs--; c.font = `${weight} ${fs}px ${fam}`; }
+    c.fillStyle = color; c.textBaseline = "middle";
+    c.textAlign = cell.left ? "left" : cell.right ? "right" : "center";
+    c.fillText(t, cell.left ? cell.x + 10 : cell.right ? cell.x + cell.w - 10 : cell.x + (cell.tw || cell.w) / 2, cell.y + cell.h / 2 + 1);
+  };
+  const dot = (px, py) => { c.beginPath(); c.arc(px, py, 4.5, 0, 7); c.fillStyle = col; c.fill(); };
+  if (s.k === "node") { box(x, y, w, h, 8); seg(x + 62, y, x + 62, y + h); write(v[0], bx.cells[0], 22); dot(...bx.ports[0]); }
+  else if (s.k === "tree") { c.beginPath(); c.arc(x + 28, y + 28, 28, 0, 7); c.fill(); c.stroke(); write(v[0], bx.cells[0], 22); }
+  else if (s.k === "arr") {
+    box(x, y, w, h, 4);
+    bx.cells.forEach((cl, i) => { if (i) seg(cl.x, y, cl.x, y + h); write(v[i], cl, 22); write(String(i), { x: cl.x, y: y + h + 2, w: 58, h: 18 }, 12, muted, 400); });
+  } else if (s.k === "bucket") {
+    box(x, y, w, h, 6); seg(x + 32, y, x + 32, y + h, 1.5);
+    bx.cells.forEach((cl, i) => { if (i) seg(x, cl.y, x + w, cl.y, 1.5); write(String(i), { x, y: cl.y, w: 32, h: 40 }, 13, muted, 400); write(v[i], cl, 18); dot(...bx.ports[i]); });
+  } else if (s.k === "frame") {
+    box(x, y, w, h, 8); seg(x, y + 36, x + w, y + 36, 1.5);
+    bx.cells.forEach(cl => write(v[cl.i], cl, cl.i === 0 ? 16 : 15, cl.i === 0 || cl.right ? col : muted, cl.i === 0 ? 600 : 400));
+  } else { box(x, y, w, h, 6); write("null", { x, y, w, h, mono: true }, 15, muted, 500); }
+  c.restore();
+}
+/** Which cell of a block is under a point (null if none). */
+function cellAt(s, x, y) { const c = blkBox(s).cells.find(c => x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h); return c ? c.i : null; }
+const blkById = (list, id) => list.find(s => s.t === "blk" && s.id === id);
+/** A block (or one of its ports) near a point, for sticking an arrow end to it. */
+function snapAt(x, y, skip) {
+  const r = 14 / view.z;
+  for (let i = board.strokes.length - 1; i >= 0; i--) {
+    const s = board.strokes[i]; if (s.t !== "blk" || s.id === skip) continue;
+    const bx = blkBox(s);
+    for (const [px, py, k] of bx.ports) if (Math.hypot(px - x, py - y) < r) return { b: s.id, k };
+    if (x > bx.x - r && x < bx.x + bx.w + r && y > bx.y - r && y < bx.y + bx.h + r) return { b: s.id };
+  }
+  return null;
+}
+/** Where a stuck end sits: on the port, or on the block's edge facing the other end. */
+function anchorOf(list, a, toward) {
+  const s = blkById(list, a.b); if (!s) return null;
+  const bx = blkBox(s);
+  if (a.k != null) { const pt = bx.ports.find(p => p[2] === a.k); if (pt) return [pt[0], pt[1]]; }
+  const cx = bx.x + bx.w / 2, cy = bx.y + bx.h / 2, dx = toward[0] - cx, dy = toward[1] - cy;
+  if (Math.abs(dx) < .01 && Math.abs(dy) < .01) return [cx, cy];
+  if (bx.round) { const d = Math.hypot(dx, dy), r = bx.w / 2 + 4; return [cx + dx / d * r, cy + dy / d * r]; }
+  const t = Math.min((bx.w / 2 + 4) / (Math.abs(dx) || 1e-9), (bx.h / 2 + 4) / (Math.abs(dy) || 1e-9));
+  return [cx + dx * t, cy + dy * t];
+}
+function refOf(list, a) {
+  const s = blkById(list, a.b); if (!s) return null;
+  const bx = blkBox(s), pt = a.k != null && bx.ports.find(p => p[2] === a.k);
+  return pt ? [pt[0], pt[1]] : [bx.x + bx.w / 2, bx.y + bx.h / 2];
+}
+/** Put every stuck arrow end back on its block (blocks may have moved). */
+function follow(list) {
+  for (const s of list) {
+    if ((s.t !== "line" && s.t !== "arrow") || !(s.a0 || s.a1)) continue;
+    const r0 = (s.a0 && refOf(list, s.a0)) || [s.p[0], s.p[1]], r1 = (s.a1 && refOf(list, s.a1)) || [s.p[2], s.p[3]];
+    const q0 = s.a0 && anchorOf(list, s.a0, r1), q1 = s.a1 && anchorOf(list, s.a1, r0);
+    if (q0) { s.p[0] = rnd(q0[0]); s.p[1] = rnd(q0[1]); }
+    if (q1) { s.p[2] = rnd(q1[0]); s.p[3] = rnd(q1[1]); }
+  }
+}
+
 function drawStroke(c, s, ink) {
+  if (s.t === "img") { drawImg(c, s); return; }
+  if (s.t === "blk") { drawBlk(c, s, ink); return; }
   const p = s.p; c.lineCap = "round"; c.lineJoin = "round";
   c.globalAlpha = s.t === "hl" ? 0.38 : 1;
   c.strokeStyle = c.fillStyle = s.c === "ink" ? ink : s.c;
@@ -201,10 +328,19 @@ function redraw() {
   drawBg(cx, view, W, H, css("--board"), css("--board-dot"), board.bg);
   const ink = css("--ink");
   cx.setTransform(dpr * view.z, 0, 0, dpr * view.z, dpr * view.x, dpr * view.y);
-  for (const s of board.strokes) if (s !== editing) drawStroke(cx, s, ink);
+  follow(live ? [...board.strokes, live] : board.strokes);
+  for (const s of layered(board.strokes)) if (s !== editing) drawStroke(cx, s, ink);
   if (live) drawStroke(cx, live, ink);
+  // a ring where an arrow end is sticking to a block
+  const stuck = live || (mode === "handle" && sel) || null;
+  if (stuck && (stuck.a0 || stuck.a1)) {
+    cx.save(); cx.strokeStyle = cx.fillStyle = css("--accent") || "#2f5bea"; cx.lineWidth = 2 / view.z;
+    [0, 1].forEach(j => { if (!stuck["a" + j]) return; const x = stuck.p[j * 2], y = stuck.p[j * 2 + 1]; cx.beginPath(); cx.arc(x, y, 9 / view.z, 0, 7); cx.stroke(); cx.globalAlpha = .14; cx.beginPath(); cx.arc(x, y, 14 / view.z, 0, 7); cx.fill(); cx.globalAlpha = 1; });
+    cx.restore();
+  }
   if (picks().length && !(sel && sel === editing)) drawSel(cx);
   if (marquee) drawMarquee(cx);
+  placeCell();
   $("#wb-hint").hidden = board.strokes.length > 0 || !!live;
 }
 // selection: a dashed box, plus handles on the ends of a line or the corners of a shape
@@ -240,12 +376,13 @@ function drawMarquee(c) {
 }
 /* ---------- selection ---------- */
 const onBoard = s => !!board && board.strokes.includes(s);
+const locked = s => s.t === "img" && !!s.lock;
 const picks = () => picked.filter(onBoard);
 function pick(list) { picked = list.filter(onBoard); sel = picked.length === 1 ? picked[0] : null; drawStyles(); req(); }
 /** The square corner handle that resizes the selection. Lines and shapes on their own use their own handles. */
 function scaleHandle() {
   const l = picks(); if (!l.length || l.every(s => s.t === "text")) return null;
-  if (l.length === 1 && l[0].t !== "pen" && l[0].t !== "hl") return null;
+  if (l.length === 1 && l[0].t !== "pen" && l[0].t !== "hl" && l[0].t !== "img") return null;
   const bb = boundsOf(l), pad = 6 / view.z;
   return bb ? { x: bb.x + bb.w + pad, y: bb.y + bb.h + pad, bb } : null;
 }
@@ -259,7 +396,7 @@ function finishMarquee() {
     for (let i = 0; i < s.p.length; i += 2) if (s.p[i] >= x0 && s.p[i] <= x1 && s.p[i + 1] >= y0 && s.p[i + 1] <= y1) return true;
     return false;
   };
-  pick([...new Set([...m.base, ...board.strokes.filter(inside)])]);
+  pick([...new Set([...m.base, ...board.strokes.filter(s => !locked(s)).filter(inside)])]);
 }
 const shift = (list, dx, dy) => { for (const s of list) for (let i = 0; i < s.p.length; i += 2) { s.p[i] = rnd(s.p[i] + dx); s.p[i + 1] = rnd(s.p[i + 1] + dy); } };
 function nudge(k, n) {
@@ -267,10 +404,17 @@ function nudge(k, n) {
   if (!dx && !dy) return;
   snapshot(); shift(picks(), dx, dy); save(); req();
 }
+/** Copied blocks get new ids; a copied arrow stays stuck only to blocks copied with it. */
+function reId(l) {
+  const ids = new Map();
+  for (const s of l) if (s.t === "blk") { const n = "k" + uid(); ids.set(s.id, n); s.id = n; }
+  for (const s of l) for (const j of ["a0", "a1"]) if (s[j]) { if (ids.has(s[j].b)) s[j].b = ids.get(s[j].b); else delete s[j]; }
+}
 /** Paste a copy, a little down and right of the last one, and select it. */
 function pasteList(json) {
   pastes++;
   const l = JSON.parse(json), off = 16 * pastes / view.z;
+  reId(l);
   shift(l, off, off);
   snapshot(); board.strokes.push(...l); save();
   if (tool !== "select") setTool("select");
@@ -279,10 +423,10 @@ function pasteList(json) {
 /** Ctrl/Cmd + A, C, X, V, D. True when handled. */
 function editKeys(k, e) {
   const l = picks();
-  if (k === "a") { e.preventDefault(); if (tool !== "select") setTool("select"); pick(board.strokes.slice()); return true; }
-  if (k === "c" && l.length) { e.preventDefault(); clip = JSON.stringify(l); pastes = 0; ctx0.toast(l.length === 1 ? "Copied" : `Copied ${l.length}`); return true; }
-  if (k === "x" && l.length) { e.preventDefault(); clip = JSON.stringify(l); pastes = 0; delSel(); return true; }
-  if (k === "v" && clip) { e.preventDefault(); pasteList(clip); return true; }
+  if (k === "a") { e.preventDefault(); if (tool !== "select") setTool("select"); pick(board.strokes.filter(s => !locked(s))); return true; }
+  if (k === "c" && l.length) { e.preventDefault(); clip = JSON.stringify(l); pastes = 0; clearClipboard(); ctx0.toast(l.length === 1 ? "Copied" : `Copied ${l.length}`); return true; }
+  if (k === "x" && l.length) { e.preventDefault(); clip = JSON.stringify(l); pastes = 0; clearClipboard(); delSel(); return true; }
+  if (k === "v") return true;   // the paste event does it: a copied picture, or else what you copied here
   if (k === "d" && l.length) { e.preventDefault(); pastes = 0; pasteList(JSON.stringify(l)); return true; }
   return false;
 }
@@ -294,14 +438,17 @@ function boundsOf(strokes) {
   let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
   for (const s of strokes) {
     const p = s.p; let ex = 0, ey = 0;
+    if (s.t === "blk") { const bx = blkBox(s); a = Math.min(a, bx.x); b = Math.min(b, bx.y); c = Math.max(c, bx.x + bx.w); d = Math.max(d, bx.y + bx.h + (s.k === "arr" ? 18 : 0)); continue; }
     if (s.t === "text") { const bb = textBox_(s); ex = bb.w; ey = bb.h; }
-    const pad = s.t === "hl" ? s.w * 2.5 : s.w / 2;
+    const pad = s.t === "hl" ? s.w * 2.5 : s.t === "img" ? 0 : s.w / 2;
     for (let i = 0; i < p.length; i += 2) { a = Math.min(a, p[i] - pad); b = Math.min(b, p[i + 1] - pad); c = Math.max(c, p[i] + ex + pad); d = Math.max(d, p[i + 1] + ey + pad); }
   }
   return isFinite(a) ? { x: a, y: b, w: c - a, h: d - b } : null;
 }
 function segDist(px, py, ax, ay, bx, by) { const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy; let t = l ? ((px - ax) * dx + (py - ay) * dy) / l : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(px - (ax + t * dx), py - (ay + t * dy)); }
 function hits(s, x, y, r) {
+  if (s.t === "img") { const b = boxOf(s.p); return x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h; }
+  if (s.t === "blk") { const b = blkBox(s); return x > b.x - r && x < b.x + b.w + r && y > b.y - r && y < b.y + b.h + r; }
   const p = s.p, pad = r + (s.t === "hl" ? s.w * 2.5 : s.w / 2);
   if (s.t === "pen" || s.t === "hl") { if (p.length === 2) return Math.hypot(x - p[0], y - p[1]) < pad; for (let i = 0; i < p.length - 2; i += 2) if (segDist(x, y, p[i], p[i + 1], p[i + 2], p[i + 3]) < pad) return true; return false; }
   if (s.t === "line" || s.t === "arrow") return segDist(x, y, p[0], p[1], p[2], p[3]) < pad;
@@ -325,7 +472,7 @@ let gest = null;
 function local(e) { const r = stage.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
 const coalesced = e => { const list = e.getCoalescedEvents ? e.getCoalescedEvents() : []; return list.length ? list : [e]; };
 function onDown(e) {
-  if (e.target.closest(".wb-dock,.wb-zoom,.wb-text-in,.wb-sym")) return;
+  if (e.target.closest(".wb-dock,.wb-zoom,.wb-text-in,.wb-sym,.wb-cell-in,.wb-deck,.wb-classchip,.wb-pnav")) return;
   closeMenu();
   stage.setPointerCapture(e.pointerId);
   const [sx, sy] = local(e); pointers.set(e.pointerId, [sx, sy]);
@@ -341,17 +488,18 @@ function onDown(e) {
     req(); return;
   }
   if (pointers.size > 2) return;
-  commitText();
+  commitCell(); commitText();
   const [wx, wy] = toWorld(sx, sy);
   if (e.button === 1 || e.button === 2 || spaceDown || tool === "hand" || (penSeen && e.pointerType === "touch")) { mode = "pan"; start = { sx, sy, vx: view.x, vy: view.y }; stage.classList.add("panning"); e.preventDefault(); return; }
   if (e.pointerType === "pen" && (e.buttons & 32)) { mode = "erase"; erasedAny = false; eraseAt(wx, wy); return; }   // the pen's eraser end
   if (tool === "text") { const t = topHit(wx, wy, x => x.t === "text"); if (t) editText(t); else openText(sx, sy, wx, wy); mode = null; return; }
   if (tool === "select") { selDown(sx, sy, wx, wy, e); return; }
+  if (tool === "blk") { blkDown(wx, wy); mode = null; return; }
   if (tool === "eraser") { mode = "erase"; erasedAny = false; eraseAt(wx, wy); return; }
   mode = "draw";
   if (tool === "pen" || tool === "hl") live = { t: tool, c: tool === "hl" ? hlColor : color, w: size, p: [rnd(wx), rnd(wy)] };
   else live = { t: tool, c: color, w: size, p: [rnd(wx), rnd(wy), rnd(wx), rnd(wy)] };
-  if (tool === "line" || tool === "arrow") live.e = ends[tool];
+  if (tool === "line" || tool === "arrow") { live.e = ends[tool]; const sn = snapAt(wx, wy); if (sn) live.a0 = sn; }
   if (dash && tool !== "hl") live.d = dash;
   req();
 }
@@ -368,7 +516,7 @@ function onMove(e) {
   if (mode === "pan") { view.x = start.vx + (sx - start.sx); view.y = start.vy + (sy - start.sy); req(); return; }
   if (mode === "erase") { for (const ce of coalesced(e)) { const [a, b] = local(ce); const [x, y] = toWorld(a, b); eraseAt(x, y); } return; }
   if ((mode === "move" || mode === "handle" || mode === "scale") && start) {
-    if (!start.moved) { if (Math.hypot(sx - start.sx, sy - start.sy) < 3) return; snapshot(); start.moved = true; }
+    if (!start.moved) { if (Math.hypot(sx - start.sx, sy - start.sy) < 3) return; snapshot(); start.moved = true; unstick(); }
     const [x, y] = toWorld(sx, sy);
     if (mode === "move") {
       const dx = x - start.wx, dy = y - start.wy;
@@ -378,7 +526,11 @@ function onMove(e) {
       start.list.forEach((s, k) => { const o = start.origs[k]; for (let i = 0; i < s.p.length; i += 2) { s.p[i] = rnd(b.x + (o[i] - b.x) * f); s.p[i + 1] = rnd(b.y + (o[i + 1] - b.y) * f); } });
     } else if (sel) {
       const p = sel.p;
-      if (sel.t === "line" || sel.t === "arrow") { p[start.i * 2] = rnd(x); p[start.i * 2 + 1] = rnd(y); }
+      if (sel.t === "line" || sel.t === "arrow") {
+        p[start.i * 2] = rnd(x); p[start.i * 2 + 1] = rnd(y);
+        const other = sel["a" + (1 - start.i)], sn = snapAt(x, y, other && other.b);
+        if (sn) sel["a" + start.i] = sn; else delete sel["a" + start.i];
+      }
       else { const i = start.i; if (i === 0 || i === 3) p[0] = rnd(x); else p[2] = rnd(x); if (i < 2) p[1] = rnd(y); else p[3] = rnd(y); }
     }
     req(); return;
@@ -397,6 +549,7 @@ function onMove(e) {
         if (Math.abs(a - a45) < 0.07) { const r = Math.hypot(x - p[0], y - p[1]); x = p[0] + r * Math.cos(a45); y = p[1] + r * Math.sin(a45); }
       }
       p[2] = rnd(x); p[3] = rnd(y);
+      if (live.t === "line" || live.t === "arrow") { const sn = snapAt(x, y, live.a0 && live.a0.b); if (sn) live.a1 = sn; else delete live.a1; }
     }
     req();
   }
@@ -414,10 +567,11 @@ function onUp(e) {
   if (mode === "move" || mode === "handle" || mode === "scale") {
     if (start.moved) save();
     else if (mode === "move" && start.was && sel && sel.t === "text") editText(sel);   // tap a selected text again to retype it
+    else if (mode === "move" && start.was && sel && sel.t === "blk") { const i = cellAt(sel, start.wx, start.wy); if (i != null) editCell(sel, i); }   // or a block cell to fill it
     mode = null; return;
   }
   if (mode === "draw" && live) {
-    const p = live.p, tiny = (live.t !== "pen" && live.t !== "hl") && Math.hypot(p[2] - p[0], p[3] - p[1]) * view.z < 4;
+    const p = live.p, tiny = (live.t !== "pen" && live.t !== "hl") && Math.hypot(p[2] - p[0], p[3] - p[1]) * view.z < 4 && !(live.a0 && live.a1);
     if (!tiny) { snapshot(); board.strokes.push(live); save(); }
     live = null; req();
   }
@@ -425,7 +579,7 @@ function onUp(e) {
 }
 function topHit(x, y, ok = () => true) {
   const r = 8 / view.z;
-  for (let i = board.strokes.length - 1; i >= 0; i--) { const s = board.strokes[i]; if (ok(s) && hits(s, x, y, r)) return s; }
+  for (let i = board.strokes.length - 1; i >= 0; i--) { const s = board.strokes[i]; if (ok(s) && !locked(s) && hits(s, x, y, r)) return s; }
   return null;
 }
 function selDown(sx, sy, wx, wy, e) {
@@ -445,6 +599,8 @@ function selDown(sx, sy, wx, wy, e) {
   if (bb && wx >= bb.x && wx <= bb.x + bb.w && wy >= bb.y && wy <= bb.y + bb.h) { mode = "move"; start = { sx, sy, wx, wy, list, origs: list.map(s => s.p.slice()), moved: false, was: false }; return; }
   // empty space: drag a box to select what's inside (Shift adds to what's selected)
   if (!(e && e.shiftKey)) pick([]);
+  const im = [...board.strokes].reverse().find(s => locked(s) && hits(s, wx, wy, 0));
+  if (im) lockChip(im); else hideLockChip();
   mode = "marquee"; marquee = { x0: wx, y0: wy, x1: wx, y1: wy, base: e && e.shiftKey ? list : [] }; req();
 }
 function delSel() {
@@ -453,8 +609,234 @@ function delSel() {
 }
 function eraseAt(x, y) {
   const r = 10 / view.z, before = board.strokes.length;
-  const keep = board.strokes.filter(s => !hits(s, x, y, r));
+  const keep = board.strokes.filter(s => s.t === "img" || !hits(s, x, y, r));
   if (keep.length !== before) { if (!erasedAny) snapshot(); erasedAny = true; board.strokes = keep; req(); }
+}
+/** Arrows dragged away from their blocks come unstuck (unless their blocks move with them). */
+function unstick() {
+  if (mode !== "move") return;
+  const ids = new Set(start.list.filter(s => s.t === "blk").map(s => s.id));
+  for (const s of start.list) for (const j of ["a0", "a1"]) if (s[j] && !ids.has(s[j].b)) delete s[j];
+}
+const clearClipboard = () => { navigator.clipboard?.writeText("").catch(() => {}); };   // so Ctrl+V pastes these, not an older screenshot
+
+/* ---------- blocks: placing and typing ---------- */
+function blkDown(wx, wy) {
+  const hit = topHit(wx, wy, x => x.t === "blk");
+  if (hit) { const i = cellAt(hit, wx, wy); if (i != null) editCell(hit, i); return; }
+  const s = { t: "blk", k: blkKind, id: "k" + uid(), c: color, p: [0, 0], v: BLK_START[blkKind].slice() };
+  const bx = blkBox(s); s.p = [rnd(wx - bx.w / 2), rnd(wy - bx.h / 2)];
+  snapshot(); board.strokes.push(s); save(); req();
+  if (bx.cells.length) editCell(s, 0);
+}
+function editCell(s, i) {
+  commitText();
+  if (cellEd && cellEd.s === s) { moveCell(i); return; }
+  commitCell();
+  const inp = document.createElement("input"); inp.className = "wb-cell-in";
+  inp.setAttribute("aria-label", "Type in the block"); inp.autocomplete = "off"; inp.spellcheck = false;
+  stage.appendChild(inp);
+  cellEd = { el: inp, s, i, before: JSON.stringify(board.strokes) };
+  inp.addEventListener("input", () => { if (cellEd && cellEd.el === inp) { cellEd.s.v[cellEd.i] = inp.value; req(); } });
+  inp.addEventListener("keydown", e => {
+    if (!cellEd || cellEd.el !== inp) return;
+    const { s: b, i: at } = cellEd;
+    if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); commitCell(); return; }
+    if (e.key === "Tab") { e.preventDefault(); stepCell(e.shiftKey ? -1 : 1); return; }
+    if (e.key === "Backspace" && !inp.value) {   // backspace in an empty last cell takes it away
+      if ((b.k === "arr" || b.k === "bucket") && b.v.length > 1 && at === b.v.length - 1) { e.preventDefault(); b.v.pop(); moveCell(at - 1); }
+      else if (b.k === "frame" && at > 2 && at % 2 === 1 && !b.v[at + 1] && at + 1 >= b.v.length - 1) { e.preventDefault(); b.v.splice(at, 2); moveCell(at - 1); }
+    }
+  });
+  inp.addEventListener("blur", () => setTimeout(() => { if (cellEd && cellEd.el === inp && document.activeElement !== inp) commitCell(); }, 0));
+  moveCell(i);
+}
+function placeCell() {
+  if (!cellEd) return;
+  const { el, s, i } = cellEd, cl = blkBox(s).cells.find(c => c.i === i); if (!cl) return;
+  const z = view.z, fs = s.k === "frame" ? 15 : s.k === "bucket" ? 18 : 22;
+  Object.assign(el.style, { left: cl.x * z + view.x + "px", top: cl.y * z + view.y + "px", width: (cl.tw || cl.w) * z + "px", height: cl.h * z + "px",
+    fontSize: fs * z + "px", fontFamily: cl.mono ? MONO : "", fontWeight: cl.i === 0 && s.k === "frame" ? "600" : "500",
+    textAlign: cl.left ? "left" : cl.right ? "right" : "center", color: !s.c || s.c === "ink" ? "var(--ink)" : s.c,
+    borderRadius: s.k === "tree" ? "50%" : "" });
+}
+function moveCell(i) {
+  if (!cellEd) return;
+  const { el, s } = cellEd;
+  if (!blkBox(s).cells.some(c => c.i === i)) { commitCell(); return; }
+  cellEd.i = i; el.value = s.v[i] ?? "";
+  placeCell(); req();
+  setTimeout(() => { if (cellEd && cellEd.el === el) { el.focus(); el.select(); } }, 0);
+}
+/** Tab: the next cell. Off the end of an array, bucket or frame adds a cell (or a row). */
+function stepCell(d) {
+  const { s, i } = cellEd, n = blkBox(s).cells.length;
+  let j = i + d;
+  if (j < 0) { commitCell(); return; }
+  if (j >= n) {
+    if (s.k === "arr" || s.k === "bucket") s.v.push("");
+    else if (s.k === "frame") { while (s.v.length < n) s.v.push(""); s.v.push("", ""); j = n; }
+    else { commitCell(); return; }
+  }
+  moveCell(j);
+}
+function commitCell() {
+  if (!cellEd) return;
+  const ce = cellEd; cellEd = null; ce.el.remove();
+  ce.s.v = ce.s.v.map(x => String(x ?? "").trim());
+  if (onBoard(ce.s) && JSON.stringify(board.strokes) !== ce.before) {
+    undoStack.push(ce.before); if (undoStack.length > 60) undoStack.shift(); redoStack = []; updateUndo(); save();
+  }
+  req();
+}
+
+/* ---------- pictures: paste, drop, slides, phone ---------- */
+let lockT = null;
+function lockChip(im) {
+  const chip = $("#wb-lockchip"); if (!chip) return;
+  chip.innerHTML = `<span class="wb-cc-ic wb-lk">${svg("lock")}</span><span><b>${esc(im.n || "This picture")} is locked</b> under your ink</span><button class="wb-unlock" data-unlock>Unlock</button><button data-x aria-label="Dismiss">${svg("x")}</button>`;
+  chip.hidden = false;
+  chip.onclick = e => { if (e.target.closest("[data-x]")) hideLockChip(); else if (e.target.closest("[data-unlock]")) { hideLockChip(); unlockImg(im); } };
+  clearTimeout(lockT); lockT = setTimeout(hideLockChip, 7000);
+}
+function hideLockChip() { const c = root && $("#wb-lockchip"); if (c) c.hidden = true; }
+function unlockImg(im) {
+  if (!onBoard(im)) return;
+  snapshot(); delete im.lock; save();
+  setTool("select"); pick([im]);
+  ctx0.toast("Unlocked. Drag to move, the corner to resize.");
+}
+const MAX_SIDE = 2400;
+/** Big photos are scaled down (and made JPEG) so boards stay quick to sync. */
+async function prepImage(file) {
+  const bm = await createImageBitmap(file);
+  const k = Math.min(1, MAX_SIDE / Math.max(bm.width, bm.height));
+  if (k === 1 && file.size < 1.5e6) return { file, bm };
+  const c = document.createElement("canvas"); c.width = Math.round(bm.width * k); c.height = Math.round(bm.height * k);
+  c.getContext("2d").drawImage(bm, 0, 0, c.width, c.height);
+  const blob = await new Promise(r => c.toBlob(r, "image/jpeg", .88));
+  return { file: new File([blob], String(file.name || "Picture").replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" }), bm: await createImageBitmap(blob) };
+}
+async function addImage(file, at, n) {
+  if (!board) return null;
+  const b0 = board;
+  try {
+    const { file: f, bm } = await prepImage(file);
+    const name = f.name && !/^image\.\w+$/.test(f.name) ? f.name : `Pasted ${new Date().toLocaleString().replace(/[/:]/g, "-")}.png`;
+    const rec = await files.add(f, { scope: "whiteboard", owner: "whiteboard:" + b0.id, name });
+    imgs.set(rec.id, bm);
+    if (board !== b0) return null;
+    return placeImg(rec.id, bm.width, bm.height, at, n);
+  } catch (e) {
+    ctx0.toast(e && e.message === "too-big" ? "That file is too big." : "Couldn't add that picture.");
+    return null;
+  }
+}
+let lastPlaced = null;
+/** Put a picture on the board: where it was dropped, below the last slide, or in the middle. */
+function placeImg(f, iw, ih, at, n) {
+  const vw = W / view.z, vh = H / view.z, k = Math.min(Math.min(vw * .7, 900) / iw, (vh * .65) / ih, 1);
+  const w = iw * k, h = ih * k;
+  let x, y;
+  if (at === "below" && lastPlaced && onBoard(lastPlaced)) { const b = boxOf(lastPlaced.p); x = b.x; y = b.y + b.h + 32; }
+  else { const [cx0, cy0] = Array.isArray(at) ? at : toWorld(W / 2, H / 2); x = cx0 - w / 2; y = cy0 - h / 2; }
+  const s = { t: "img", f, p: [rnd(x), rnd(y), rnd(x + w), rnd(y + h)], lock: true, ...(n ? { n } : {}) };
+  snapshot(); board.strokes.unshift(s); save(); lastPlaced = s;
+  const top = y * view.z + view.y, bottom = (y + h) * view.z + view.y;
+  if (top < 56 || bottom > H - 90) { view.x = W / 2 - (x + w / 2) * view.z; view.y = H / 2 - (y + h / 2) * view.z; saveView(); }
+  req(); lockChip(s);
+  return s;
+}
+function addFile(f, at) {
+  if (files.isPdf(f)) openDeck(f, f.name || "Slides.pdf");
+  else if (files.isImage(f)) addImage(f, at);
+  else ctx0.toast("Only pictures and PDFs go on the board.");
+}
+
+/* ---------- a PDF's slides, beside the board ---------- */
+let deck = null;   // { el, pdf, name, token, placed }
+async function openDeck(blob, name) {
+  closeDeck();
+  const el = document.createElement("aside"); el.className = "wb-deck"; el.setAttribute("aria-label", "Slides");
+  stage.appendChild(el); root.classList.add("wb-has-deck");
+  const token = {}; deck = { el, token, name, placed: false };
+  const top = n => `<div class="wb-dk-top"><span class="wb-dk-pdf">PDF</span><span class="grow"><b>${esc(name)}</b><small>${n}</small></span><button class="icon-btn" data-close aria-label="Close slides">${svg("x")}</button></div>`;
+  el.innerHTML = top("Opening…");
+  el.onclick = async e => {
+    if (e.target.closest("[data-close]")) { closeDeck(); return; }
+    const b = e.target.closest("[data-pg]"); if (!b || b.classList.contains("busy") || !deck || !deck.pdf) return;
+    b.classList.add("busy");
+    try { await addPage(+b.dataset.pg); b.classList.add("used"); } catch (err) { ctx0.toast("Couldn't add that slide."); }
+    b.classList.remove("busy");
+  };
+  let pdf;
+  try { const pdfjs = await loadPdfjs(); pdf = await pdfjs.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise; }
+  catch (e) { if (deck && deck.token === token) { closeDeck(); ctx0.toast("Couldn't open that PDF."); } return; }
+  if (!deck || deck.token !== token) { pdf.destroy(); return; }
+  deck.pdf = pdf;
+  const n = pdf.numPages;
+  el.innerHTML = top(`${n} slide${n === 1 ? "" : "s"}`) + `<div class="wb-dk-lab">Click a slide to put it on the board</div>
+    <div class="wb-dk-list">${[...Array(n)].map((_, i) => `<button class="wb-dk-s" data-pg="${i + 1}"><canvas></canvas><span>Slide ${i + 1}</span></button>`).join("")}</div>
+    <p class="wb-dk-note">Your ink stays on the board, so the PDF stays clean.</p>`;
+  const d = window.devicePixelRatio || 1;
+  for (const c of el.querySelectorAll("canvas")) {   // thumbnails, one at a time
+    if (!deck || deck.token !== token) return;
+    try {
+      const pg = await pdf.getPage(+c.parentElement.dataset.pg), vp = pg.getViewport({ scale: 216 * d / pg.getViewport({ scale: 1 }).width });
+      c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+      await pg.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
+    } catch (e) { /* leave it blank */ }
+  }
+}
+async function addPage(n) {
+  const dk = deck, pg = await dk.pdf.getPage(n), vp = pg.getViewport({ scale: Math.min(4, 1800 / pg.getViewport({ scale: 1 }).width) });
+  const c = document.createElement("canvas"); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+  const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+  await pg.render({ canvasContext: g, viewport: vp }).promise;
+  const blob = await new Promise(r => c.toBlob(r, "image/jpeg", .9));
+  const file = new File([blob], `${dk.name.replace(/\.pdf$/i, "")} slide ${n}.jpg`, { type: "image/jpeg" });
+  const s = await addImage(file, dk.placed ? "below" : null, `Slide ${n}`);
+  if (s) dk.placed = true;
+}
+function closeDeck() {
+  if (!deck) return;
+  deck.el.remove(); if (deck.pdf) deck.pdf.destroy(); deck = null;
+  root.classList.remove("wb-has-deck");
+}
+const ago = t => { const m = Math.round((Date.now() - t) / 60e3); return m < 1 ? "just now" : m < 60 ? `${m}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`; };
+async function addMenu(anchor) {
+  const [all, ms] = await Promise.all([files.list().catch(() => []), ctx0.store.list("milestones").catch(() => [])]);
+  const plans = new Map(ms.map(r => [r.id, r.data || {}]));
+  const planOf = f => { const m = /^milestones:([^:]+)/.exec(f.owner || ""); return m ? plans.get(m[1]) : null; };
+  const mine = f => !!board.course && (planOf(f) || {}).course === board.course;
+  const pdfs = all.filter(f => files.isPdf(f)).sort((a, b) => (mine(b) - mine(a)) || (b.created - a.created)).slice(0, 4);
+  const photos = all.filter(f => f.scope === "transfer" && files.isImage(f)).slice(0, 3);
+  const row = (attrs, ico, title, sub) => `<button class="wb-mi wb-add-mi" ${attrs}>${ico}<span class="grow"><b>${title}</b><small>${sub}</small></span></button>`;
+  const html = `<div class="wb-mlabel">Slides from your class files</div>` +
+    (pdfs.length ? pdfs.map(f => row(`data-file="${f.id}"`, `<span class="wb-add-ic wb-add-pdf">PDF</span>`, esc(f.name), esc(planOf(f) ? `${planOf(f).course ? planOf(f).course + " · " : ""}${planOf(f).title || ""}` : ago(f.created)))).join("")
+      : `<p class="wb-mnote">PDFs you add to a milestone show up here.</p>`) +
+    `<div class="wb-mlabel">Photo from your phone</div>` +
+    (photos.length ? photos.map(f => row(`data-file="${f.id}"`, `<span class="wb-add-ic">${appIcon("transfer")}</span>`, esc(f.name), esc(`${f.from || "Transfer"} · ${ago(f.created)}`))).join("")
+      : `<p class="wb-mnote">Send a photo with Transfer on your phone and it shows up here.</p>`) +
+    `<div class="wb-msep"></div>` +
+    row(`data-act="paste"`, `<span class="wb-add-ic">${svg("copy")}</span>`, "Paste a screenshot", "Ctrl+V anywhere on the board") +
+    row(`data-act="file"`, `<span class="wb-add-ic">${svg("fileUp")}</span>`, "Image or PDF file", "From this device");
+  openMenu(anchor, html, m => {
+    m.querySelectorAll("[data-file]").forEach(b => b.onclick = async () => {
+      closeMenu();
+      const f = all.find(x => x.id === b.dataset.file); if (!f) return;
+      try { const bl = await files.blob(f.id); addFile(new File([bl], f.name, { type: f.type || bl.type }), null); }
+      catch (e) { ctx0.toast("That file isn't on this device yet."); }
+    });
+    m.querySelector('[data-act="paste"]').onclick = async () => {
+      closeMenu();
+      try {
+        for (const it of await navigator.clipboard.read()) { const t = it.types.find(x => x.startsWith("image/")); if (t) { addImage(new File([await it.getType(t)], "image.png", { type: t })); return; } }
+        ctx0.toast("No picture copied. Take a screenshot, then press Ctrl+V on the board.");
+      } catch (e) { ctx0.toast("Press Ctrl+V on the board to paste a screenshot."); }
+    };
+    m.querySelector('[data-act="file"]').onclick = () => { closeMenu(); $("#wb-file").click(); };
+  });
 }
 
 /* ---------- zoom ---------- */
@@ -570,11 +952,32 @@ function commitText() {
 // little pictures for the line options: plain, arrowheads, dashes
 const lineIc = (start, end, dashed = "") => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16"${dashed}/>${end ? `<path d="M15 7l5 5-5 5"/>` : ""}${start ? `<path d="M9 7l-5 5 5 5"/>` : ""}</svg>`;
 const ENDS = [[0, "No arrowheads", lineIc(0, 0)], [1, "Arrow at the end", lineIc(0, 1)], [2, "Arrow at the start", lineIc(1, 0)], [3, "Arrows at both ends", lineIc(1, 1)]];
+const kindIc = k => {
+  const o = `<svg viewBox="0 0 56 36" width="44" height="28" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">`;
+  if (k === "node") return o + `<rect x="4" y="8" width="44" height="20" rx="4"/><path d="M30 8v20"/><circle cx="39" cy="18" r="2.5" fill="currentColor"/></svg>`;
+  if (k === "tree") return o + `<path d="M28 10 16 26M28 10l12 16"/><circle cx="28" cy="9" r="6" fill="var(--panel)"/><circle cx="16" cy="27" r="5" fill="var(--panel)"/><circle cx="40" cy="27" r="5" fill="var(--panel)"/></svg>`;
+  if (k === "arr") return o + `<path d="M4 10h48v16H4zM16 10v16M28 10v16M40 10v16"/></svg>`;
+  if (k === "frame") return o + `<rect x="10" y="4" width="36" height="28" rx="3"/><path d="M10 12h36M15 19h14M15 26h20" stroke-width="1.6"/></svg>`;
+  if (k === "bucket") return o + `<path d="M6 6h14v24H6zM6 14h14M6 22h14M20 10h10"/><rect x="30" y="5" width="20" height="10" rx="2"/></svg>`;
+  return o + `<path d="M8 18h22M30 8v20M35 12v12M40 15.5v5"/></svg>`;   // a pointer to ground
+};
 const DASHES = [[0, "Solid", lineIc(0, 0)], [1, "Dashed", lineIc(0, 0, ` stroke-dasharray="4 3.5"`)], [2, "Dotted", lineIc(0, 0, ` stroke-dasharray="0.1 4"`)]];
 function drawStyles() {
   const el = $("#wb-styles"); if (!el) return;
   const list = tool === "select" && board ? picks() : [], it = list[0] || null;
   if (tool === "hand" || tool === "eraser" || (tool === "select" && !it)) { el.hidden = true; return; }
+  const sep0 = `<span class="wb-sep"></span>`;
+  const acts = it ? sep0 + `<button class="wb-sz wb-opt" data-dup aria-label="Duplicate" title="Duplicate (Ctrl+D)">${svg("copy")}</button><button class="wb-sz wb-opt wb-del" data-del aria-label="${list.length > 1 ? `Delete ${list.length}` : "Delete"}" title="Delete (Del)">${svg("trash2")}</button>` : "";
+  if (it && list.every(x => x.t === "img")) {   // pictures: lock them back under the ink
+    el.innerHTML = `<button class="wb-lockb" data-lock title="Lock under your ink">${svg("lock")}<span>Lock under ink</span></button>` + acts; el.hidden = false; return;
+  }
+  if (it ? list.every(x => x.t === "blk") : tool === "blk") {   // blocks: which one to put down, and a color
+    const cur = it ? (list.every(x => x.c === it.c) ? it.c : null) : color;
+    el.innerHTML = (it ? "" : KINDS.map(([k, n]) => `<button class="wb-kind" data-kind="${k}" aria-pressed="${k === blkKind}" title="${n}">${kindIc(k)}<span>${n}</span></button>`).join("") + sep0) +
+      COLORS.slice(0, 4).map(c => `<button class="wb-sw" data-color="${c}" aria-label="Color ${c === "ink" ? "black" : c}" aria-pressed="${c === cur}" style="background:${c === "ink" ? "var(--ink)" : c}"></button>`).join("") +
+      (it ? acts : `<span class="wb-kind-tip">Click to place, type to fill, Tab for the next cell. Arrows stick to blocks.</span>`);
+    el.hidden = false; return;
+  }
   const same = f => list.every(x => f(x) === f(it)), types = new Set(list.map(x => x.t));
   const only = arr => [...types].every(x => arr.includes(x));
   const t = it ? (types.size === 1 ? it.t : only(["hl"]) ? "hl" : "pen") : tool;
@@ -592,7 +995,7 @@ function drawStyles() {
   el.innerHTML = h; el.hidden = false;
 }
 function setTool(t) {
-  commitText(); tool = t;
+  commitCell(); commitText(); tool = t;
   if (t !== "select") { sel = null; picked = []; }
   root.querySelectorAll("[data-tool]").forEach(b => b.setAttribute("aria-pressed", b.dataset.tool === t));
   stage.className = "wb-stage " + (t === "hand" ? "pan" : t === "eraser" ? "erase" : t === "text" ? "text" : t === "select" ? "select" : "draw");
@@ -654,6 +1057,7 @@ function boardMenu(anchor) {
       m.querySelector("[data-yes]").onclick = async () => {
         closeMenu();
         const gone = board; await ctx0.store.remove(APP, gone.id);
+        files.list({ owner: "whiteboard:" + gone.id }).then(l => l.forEach(f => files.remove(f.id))).catch(() => {});   // its pictures go too
         boards = boards.filter(b => b !== gone);
         if (!boards.length) { const b = newBoard("Board 1"); boards.push(b); await ctx0.store.put(APP, b.id, dataOf(b)); }
         const sib = gone.course ? pagesOf(gone.course).filter(b => whenOf(b) <= whenOf(gone)).at(-1) || pagesOf(gone.course)[0] : null;
@@ -691,7 +1095,7 @@ function moreMenu(anchor) {
         <div class="wb-mlabel">Select tool</div>
         ${row("Drag empty space", "Select everything in a box")}${touchOnly ? "" : row("Shift + click", "Add or remove one")}${row("Square handle", "Resize")}${row("Tap text again", "Retype it")}
         ${touchOnly ? "" : `<div class="wb-mlabel">Keyboard</div>
-        ${row("V S P H E", "Move, select, pen, highlight, erase")}${row("L A R O T", "Line, arrow, box, circle, text")}
+        ${row("V S P H E", "Move, select, pen, highlight, erase")}${row("L A R O T", "Line, arrow, box, circle, text")}${row("B", "Blocks: type in a cell, Tab to the next")}${row("Ctrl V", "Paste a screenshot")}
         ${row("Ctrl Z / Ctrl Shift Z", "Undo / redo")}${row("Ctrl C X V D", "Copy, cut, paste, duplicate")}${row("Ctrl A", "Select all")}
         ${row("Arrows", "Nudge (Shift: farther)")}${row("Del", "Delete")}${row("Space + drag", "Move the board")}${row("0", "Fit drawing")}${row("Shift", "Straight lines, squares, circles")}`}`;
     };
@@ -712,7 +1116,7 @@ function renderTo(c, strokes, bg, w, h, pad) {
   c.setTransform(1, 0, 0, 1, 0, 0);
   drawBg(c, v, w, h, css("--board"), css("--board-dot"), bg);
   c.setTransform(v.z, 0, 0, v.z, v.x, v.y);
-  const ink = css("--ink"); for (const s of strokes) drawStroke(c, s, ink);
+  const ink = css("--ink"); follow(strokes); for (const s of layered(strokes)) drawStroke(c, s, ink);
   c.setTransform(1, 0, 0, 1, 0, 0);
 }
 async function exportImage() {
@@ -742,6 +1146,7 @@ const MARKUP = () => `
     <button class="wb-board" id="wb-board" aria-haspopup="menu" aria-label="Switch board"><span id="wb-board-name"></span><small class="wb-cls" id="wb-cls" hidden></small>${svg("chevronDown")}</button>
     <span class="wb-spacer"></span>
     <span class="wb-status" id="wb-status" aria-live="polite"></span>
+    <button class="ak-solid wb-addbtn" id="wb-add" aria-haspopup="menu" title="Add slides, a screenshot or a photo">${svg("plus")}<span>Add</span></button>
     <span class="wb-bsep"></span>
     <button class="ak-circle wb-notes" id="wb-notes" aria-label="Notes" title="Notes: study guides and questions from your milestones" aria-pressed="false">${svg("notebook")}</button>
     <button class="ak-circle" id="wb-undo" aria-label="Undo" title="Undo (Ctrl+Z)">${svg("undo2")}</button>
@@ -754,6 +1159,8 @@ const MARKUP = () => `
     <div class="wb-pnav" id="wb-pnav" hidden><button class="icon-btn" id="wb-pprev" aria-label="Previous page">${svg("chevronLeft")}</button><span id="wb-pno"></span><button class="icon-btn" id="wb-pnext" aria-label="Next page">${svg("chevronRight")}</button></div>
     <canvas></canvas>
     <div class="wb-classchip" id="wb-classchip" hidden></div>
+    <div class="wb-classchip wb-lockchip" id="wb-lockchip" hidden></div>
+    <input type="file" id="wb-file" accept="image/*,application/pdf,.pdf" hidden>
     <div class="wb-hint" id="wb-hint">Draw anything<small id="wb-hint-s"></small></div>
     <div class="wb-zoom surface">
       <button class="icon-btn" id="wb-zout" aria-label="Zoom out">${svg("minus")}</button><span id="wb-zlvl">100%</span><button class="icon-btn" id="wb-zin" aria-label="Zoom in">${svg("plus")}</button>
@@ -801,6 +1208,8 @@ async function mount(el, ctx) {
   $("#wb-tools").addEventListener("click", e => { const b = e.target.closest("[data-tool]"); if (b) setTool(b.dataset.tool); });
   $("#wb-styles").addEventListener("click", e => {
     if (e.target.closest("[data-del]")) { delSel(); return; }
+    const kd = e.target.closest("[data-kind]"); if (kd) { blkKind = kd.dataset.kind; drawStyles(); return; }
+    if (e.target.closest("[data-lock]")) { snapshot(); picks().forEach(x => { if (x.t === "img") x.lock = true; }); save(); pick([]); ctx0.toast("Locked under your ink"); return; }
     if (e.target.closest("[data-dup]")) { const l = picks(); if (l.length) { pastes = 0; pasteList(JSON.stringify(l)); } return; }
     const c = e.target.closest("[data-color]"), s = e.target.closest("[data-size]"), en = e.target.closest("[data-ends]"), d = e.target.closest("[data-dash]");
     if (!c && !s && !en && !d) return;
@@ -823,6 +1232,23 @@ async function mount(el, ctx) {
     drawStyles();
   });
   $("#wb-undo").onclick = undo; $("#wb-redo").onclick = redo;
+  $("#wb-add").onclick = e => { e.stopPropagation(); menuEl ? closeMenu() : addMenu(e.currentTarget); };
+  $("#wb-file").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) addFile(f, null); };
+  // drop a picture or a PDF on the board
+  stage.addEventListener("dragover", e => { if ([...(e.dataTransfer?.types || [])].includes("Files")) { e.preventDefault(); stage.classList.add("wb-over"); } });
+  stage.addEventListener("dragleave", e => { if (!stage.contains(e.relatedTarget)) stage.classList.remove("wb-over"); });
+  stage.addEventListener("drop", e => {
+    e.preventDefault(); stage.classList.remove("wb-over");
+    const f = e.dataTransfer.files[0]; if (!f) return;
+    const [sx, sy] = local(e); addFile(f, toWorld(sx, sy));
+  });
+  // Ctrl+V: a copied picture (a screenshot), or else what you copied on the board
+  document.addEventListener("paste", e => {
+    if (!ctx0.isActive() || /input|textarea/i.test(document.activeElement?.tagName || "") || document.activeElement?.isContentEditable) return;
+    const f = [...(e.clipboardData?.files || [])].find(x => /^image\//.test(x.type));
+    if (f) { e.preventDefault(); addImage(f, null); return; }
+    if (clip) { e.preventDefault(); pasteList(clip); }
+  });
   const step = d => { const ps = pagesOf(board.course), i = ps.indexOf(board); if (ps[i + d]) switchTo(ps[i + d]); };
   $("#wb-pprev").onclick = () => step(-1); $("#wb-pnext").onclick = () => step(1);
   $("#wb-pages").addEventListener("click", async e => {
@@ -837,7 +1263,7 @@ async function mount(el, ctx) {
   $("#wb-zout").onclick = () => zoomAt(W / 2, H / 2, 0.8);
   $("#wb-board").onclick = e => { e.stopPropagation(); menuEl ? closeMenu() : boardMenu(e.currentTarget); };
   $("#wb-more").onclick = e => { e.stopPropagation(); menuEl ? closeMenu() : moreMenu(e.currentTarget); };
-  document.addEventListener("pointerdown", e => { if (menuEl && !menuEl.contains(e.target) && !e.target.closest("#wb-board,#wb-more")) closeMenu(); });
+  document.addEventListener("pointerdown", e => { if (menuEl && !menuEl.contains(e.target) && !e.target.closest("#wb-board,#wb-more,#wb-add")) closeMenu(); });
 
   document.addEventListener("keydown", e => {
     if (!ctx0.isActive() || e.target.matches("input,textarea,select")) return;
@@ -887,7 +1313,7 @@ function groupOf(t) {
   const now = new Date(), mon = dayStartOf(+now - ((now.getDay() + 6) % 7) * 864e5);
   return t >= mon ? "This week" : t >= mon - 7 * 864e5 ? "Last week" : "Earlier";
 }
-const textOf = b => b.strokes.filter(x => x.t === "text").map(x => x.s).join(" ");
+const textOf = b => b.strokes.map(x => x.t === "text" ? x.s : x.t === "blk" ? (x.v || []).join(" ") : x.t === "img" ? x.n || "" : "").filter(Boolean).join(" ");
 function drawPages() {
   const el = $("#wb-pages"), nav = $("#wb-pnav"); if (!el || !board) return;
   const ps = pagesOf(board.course);
@@ -937,7 +1363,7 @@ async function classBoard() {
 }
 let chipT = null;
 function show() { requestAnimationFrame(resize); classBoard(); }
-function hide() { commitText(); closeMenu(); }
+function hide() { commitCell(); commitText(); closeMenu(); }
 
 /* ---------- home-screen widget: preview of the latest board ---------- */
 async function widget(el, ctx) {

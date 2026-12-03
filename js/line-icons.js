@@ -80,4 +80,7 @@ export const LINE = {
   mapPin: `<path fill="none" d="M12 21.75c-3.4-3.6-6.75-7.2-6.75-11.25a6.75 6.75 0 0 1 13.5 0c0 4.05-3.35 7.65-6.75 11.25z"/><circle fill="none" cx="12" cy="10.5" r="2.25"/>`,
   sun: `<circle fill="none" cx="12" cy="12" r="4.5"/><path fill="none" d="M12 1.5v2.25"/><path fill="none" d="M12 20.25v2.25"/><path fill="none" d="M4.58 4.58l1.59 1.59"/><path fill="none" d="M17.83 17.83l1.59 1.59"/><path fill="none" d="M1.5 12h2.25"/><path fill="none" d="M20.25 12h2.25"/><path fill="none" d="M4.58 19.42l1.59-1.59"/><path fill="none" d="M17.83 6.17l1.59-1.59"/>`,
   circleCheckBig: `<circle fill="none" cx="12" cy="12" r="8.25"/><path fill="none" d="M8.25 12.375l2.625 2.625 4.875-5.25"/>`,
+  lock: `<rect fill="none" x="5.25" y="10.5" width="13.5" height="10.5" rx="2"/><path fill="none" d="M8.25 10.5V7.5a3.75 3.75 0 0 1 7.5 0v3"/>`,
+  lockOpen: `<rect fill="none" x="5.25" y="10.5" width="13.5" height="10.5" rx="2"/><path fill="none" d="M8.25 10.5V7.5a3.75 3.75 0 0 1 7.2-1.5"/>`,
+  blocks: `<path fill="none" d="M3.75 3.75h7.5v7.5h-7.5z"/><path fill="none" d="M12.75 12.75h7.5v7.5h-7.5z"/><path fill="none" d="M11.25 7.5h4.5a1.5 1.5 0 0 1 1.5 1.5v3.75"/>`,
 };
