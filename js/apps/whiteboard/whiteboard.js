@@ -1,8 +1,11 @@
 // Whiteboard app: pen, highlighter, eraser, shapes, text, multiple boards.
 // Boards are saved through the shared store as items of app "whiteboard":
 //   { name, bg, strokes, created, course? }
-//   course: the class code (from Schedule) this board belongs to. While that class is
-//   on, opening Whiteboard goes straight to its board (made the first time).
+//   course: the class code (from Schedule) this board belongs to. A class's boards are its
+//   pages, one per class meeting: while the class is on, opening Whiteboard goes to that
+//   meeting's page (made the first time). day: when that meeting started (ms), so pages sort
+//   by lecture and "L12" means the 12th page of the class. A class board without a day
+//   (from before pages) is still one of its pages, sorted by when it was made.
 //   doc, ref: the notes panel's doc and whether it's open (js/notes-panel.js).
 // Each stroke is { t, c, w, p: [x, y, ...], s?, e?, d? } in board coordinates.
 //   e: arrowheads on a line or arrow (0 none, 1 end, 2 start, 3 both); d: 1 dashed, 2 dotted.
@@ -51,8 +54,21 @@ let dash = 0;
 let notes = null;  // the notes panel
 
 /* ---------- boards ---------- */
-function newBoard(name) {
-  return { id: "b-" + uid(), name: name || "Board " + (boards.length + 1), bg: "dots", strokes: [], created: Date.now() };
+function newBoard(name, extra = {}) {
+  return { id: "b-" + uid(), name: name || "Board " + (boards.length + 1), bg: "dots", strokes: [], created: Date.now(), ...extra };
+}
+/* ---------- a class's pages ---------- */
+const whenOf = b => b.day || b.created || 0;
+/** Every page of a class, oldest first. */
+const pagesOf = code => code ? boards.filter(b => b.course === code).sort((a, b) => whenOf(a) - whenOf(b)) : [];
+const pageNo = b => pagesOf(b.course).indexOf(b) + 1;
+/** Start a new page for a class (dated now unless a meeting start is given). */
+async function newPage(code, day = Date.now()) {
+  const n = pagesOf(code).length + 1;
+  const prev = pagesOf(code).at(-1);
+  const b = newBoard(`Lecture ${n}`, { course: code, day, bg: prev ? prev.bg : "dots" });
+  boards.push(b); await ctx0.store.put(APP, b.id, dataOf(b));
+  return b;
 }
 async function loadBoards() {
   const rows = await ctx0.store.list(APP);
@@ -63,7 +79,7 @@ async function loadBoards() {
   board = boards.find(b => b.id === (board && board.id)) || boards.find(b => b.id === lastId) || boards[0];
   loadView();
 }
-const dataOf = b => ({ name: b.name, bg: b.bg, strokes: b.strokes, created: b.created, ...(b.course ? { course: b.course } : {}), ...(b.doc ? { doc: b.doc } : {}), ...(b.ref ? { ref: true } : {}) });
+const dataOf = b => ({ name: b.name, bg: b.bg, strokes: b.strokes, created: b.created, ...(b.course ? { course: b.course } : {}), ...(b.day ? { day: b.day } : {}), ...(b.doc ? { doc: b.doc } : {}), ...(b.ref ? { ref: true } : {}) });
 function save(now) {
   setStatus("saving");
   clearTimeout(saveT);
@@ -92,6 +108,7 @@ function renderBar() {
   const tag = $("#wb-cls"); tag.hidden = !board.course || board.course === board.name; tag.textContent = board.course || "";
   updateUndo(); updateZoom();
   if (notes) notes.paint();
+  drawPages();
 }
 function switchTo(b) { commitText(); sel = null; picked = []; board = b; undoStack = []; redoStack = []; loadView(); renderBar(); redraw(); }
 
@@ -596,8 +613,9 @@ function openMenu(anchor, html, wire) {
   wire(m);
 }
 function boardMenu(anchor) {
+  const shown = boards.filter(b => !b.course || b === board || b === pagesOf(b.course).at(-1) && !(board.course === b.course));
   const html = `<div class="wb-mlabel">Boards</div>` +
-    boards.map(b => `<button class="wb-mi ${b.id === board.id ? "on" : ""}" data-b="${b.id}">${svg(b.id === board.id ? "check" : "layers")}<span class="grow">${esc(b.name)}</span>${b.course && b.course !== b.name ? `<small class="wb-mtag">${esc(b.course)}</small>` : ""}</button>`).join("") +
+    shown.map(b => `<button class="wb-mi ${b.id === board.id ? "on" : ""}" data-b="${b.id}">${svg(b.id === board.id ? "check" : "layers")}<span class="grow">${esc(b.name)}</span>${b.course && b.course !== b.name ? `<small class="wb-mtag">${esc(b.course)}${pagesOf(b.course).length > 1 ? ` · ${pagesOf(b.course).length} pages` : ""}</small>` : ""}</button>`).join("") +
     `<div class="wb-msep"></div>
      <button class="wb-mi" data-act="new">${svg("plus")}<span class="grow">New board</span></button>
      <button class="wb-mi" data-act="rename">${svg("pencilLine")}<span class="grow">Rename “${esc(board.name)}”</span></button>
@@ -616,18 +634,17 @@ function boardMenu(anchor) {
     };
     m.querySelector('[data-act="class"]').onclick = async () => {
       const cs = await loadCourses().catch(() => []);
-      const owner = c => boards.find(b => b.course === c && b !== board);
+      const owner = () => null;   // a class can have many pages
       m.innerHTML = `<div class="wb-mlabel">Class for “${esc(board.name)}”</div>` +
         (cs.length ? cs.map(c => `<button class="wb-mi ${board.course === c.code ? "on" : ""}" data-c="${esc(c.code)}">${svg(board.course === c.code ? "check" : "graduationCap")}<span class="grow">${esc(c.code)}</span>${owner(c.code) ? `<small class="wb-mtag">on ${esc(owner(c.code).name)}</small>` : ""}</button>`).join("")
           : `<div class="wb-ask">Add your classes in Schedule first.</div>`) +
         `<div class="wb-msep"></div><button class="wb-mi ${board.course ? "" : "on"}" data-c="">${svg(board.course ? "x" : "check")}<span class="grow">No class</span></button>
-        <p class="wb-mnote">While a class is on, Whiteboard opens its board.</p>`;
+        <p class="wb-mnote">While a class is on, Whiteboard starts a new page for it.</p>`;
       m.querySelectorAll("[data-c]").forEach(b => b.onclick = () => {
-        const code = b.dataset.c, prev = code && owner(code);
-        if (prev) { delete prev.course; ctx0.store.put(APP, prev.id, dataOf(prev)); }   // one board per class
-        if (code) board.course = code; else delete board.course;
+        const code = b.dataset.c;
+        if (code) board.course = code; else { delete board.course; delete board.day; }
         save(true); renderBar(); closeMenu();
-        ctx0.toast(code ? `“${board.name}” is the ${code} board` : `“${board.name}” has no class now`);
+        ctx0.toast(code ? `“${board.name}” is a ${code} page now` : `“${board.name}” has no class now`);
       });
     };
     m.querySelector('[data-act="delete"]').onclick = () => {
@@ -639,7 +656,8 @@ function boardMenu(anchor) {
         const gone = board; await ctx0.store.remove(APP, gone.id);
         boards = boards.filter(b => b !== gone);
         if (!boards.length) { const b = newBoard("Board 1"); boards.push(b); await ctx0.store.put(APP, b.id, dataOf(b)); }
-        switchTo(boards[0]); ctx0.toast(`Deleted “${gone.name}”`);
+        const sib = gone.course ? pagesOf(gone.course).filter(b => whenOf(b) <= whenOf(gone)).at(-1) || pagesOf(gone.course)[0] : null;
+        switchTo(sib || boards[0]); ctx0.toast(`Deleted “${gone.name}”`);
       };
     };
   });
@@ -731,7 +749,9 @@ const MARKUP = () => `
     <button class="ak-circle" id="wb-more" aria-label="More" aria-haspopup="menu">${svg("ellipsis")}</button>
   </div>
   <div class="wb-split">
+  <aside class="wb-pages" id="wb-pages" hidden aria-label="Class pages"></aside>
   <div class="wb-stage draw" id="wb-stage">
+    <div class="wb-pnav" id="wb-pnav" hidden><button class="icon-btn" id="wb-pprev" aria-label="Previous page">${svg("chevronLeft")}</button><span id="wb-pno"></span><button class="icon-btn" id="wb-pnext" aria-label="Next page">${svg("chevronRight")}</button></div>
     <canvas></canvas>
     <div class="wb-classchip" id="wb-classchip" hidden></div>
     <div class="wb-hint" id="wb-hint">Draw anything<small id="wb-hint-s"></small></div>
@@ -803,6 +823,13 @@ async function mount(el, ctx) {
     drawStyles();
   });
   $("#wb-undo").onclick = undo; $("#wb-redo").onclick = redo;
+  const step = d => { const ps = pagesOf(board.course), i = ps.indexOf(board); if (ps[i + d]) switchTo(ps[i + d]); };
+  $("#wb-pprev").onclick = () => step(-1); $("#wb-pnext").onclick = () => step(1);
+  $("#wb-pages").addEventListener("click", async e => {
+    const pg = e.target.closest("[data-page]"); if (pg) { const b = boards.find(x => x.id === pg.dataset.page); if (b && b !== board) switchTo(b); return; }
+    if (e.target.closest("[data-newpage]")) { commitText(); switchTo(await newPage(board.course)); ctx0.toast(`New page: ${board.name}`); }
+  });
+  $("#wb-pages").addEventListener("input", e => { if (e.target.id === "wb-psearch") { pageQuery = e.target.value; drawPages(); } });
   notes = notesPanel({ host: root, panel: $("#wb-np"), button: $("#wb-notes"), key: "wb-np-h", course: () => board && board.course,
     get: () => board, set: async patch => { Object.assign(board, patch); if (!board.ref) delete board.ref; await ctx0.store.put(APP, board.id, dataOf(board)); } });
   $("#wb-notes").onclick = () => notes.toggle();
@@ -847,18 +874,63 @@ async function mount(el, ctx) {
   if (document.fonts) document.fonts.ready.then(() => redraw());
 }
 
+/* ---------- the strip of a class's pages ---------- */
+let pageQuery = "";
+const dayStartOf = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); return +d; };
+const pageDate = t => {
+  const d0 = dayStartOf(Date.now()), d = dayStartOf(t);
+  if (d === d0) return "Today";
+  if (d === d0 - 864e5) return "Yesterday";
+  return new Date(t).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+};
+function groupOf(t) {
+  const now = new Date(), mon = dayStartOf(+now - ((now.getDay() + 6) % 7) * 864e5);
+  return t >= mon ? "This week" : t >= mon - 7 * 864e5 ? "Last week" : "Earlier";
+}
+const textOf = b => b.strokes.filter(x => x.t === "text").map(x => x.s).join(" ");
+function drawPages() {
+  const el = $("#wb-pages"), nav = $("#wb-pnav"); if (!el || !board) return;
+  const ps = pagesOf(board.course);
+  root.classList.toggle("wb-has-pages", ps.length > 0);
+  el.hidden = !ps.length; nav.hidden = ps.length < 2;
+  if (!ps.length) return;
+  const i = ps.indexOf(board);
+  $("#wb-pno").textContent = `L${i + 1} of ${ps.length}`;
+  $("#wb-pprev").disabled = i <= 0; $("#wb-pnext").disabled = i >= ps.length - 1;
+  const q = pageQuery.trim().toLowerCase();
+  const list = ps.map((b, k) => ({ b, n: k + 1 })).reverse().filter(({ b }) => !q || (b.name + " " + textOf(b)).toLowerCase().includes(q));
+  let last = "";
+  const rows = list.map(({ b, n }) => {
+    const g = q ? "" : groupOf(whenOf(b)), head = g && g !== last ? `<div class="wb-pg-h">${g}</div>` : ""; last = g || last;
+    return `${head}<button class="wb-pg${b === board ? " on" : ""}" data-page="${b.id}" aria-current="${b === board}"><canvas data-thumb="${b.id}"></canvas>
+      <span class="grow"><b>${esc(b.name)}</b><small>${esc(pageDate(whenOf(b)))} · L${n}${b.day ? "" : " · before pages"}</small></span></button>`;
+  }).join("");
+  const focused = document.activeElement && document.activeElement.id === "wb-psearch";
+  el.innerHTML = `<div class="wb-pg-top"><span>${esc(board.course)} pages</span><small>${ps.length}</small></div>
+    <label class="wb-pg-search">${svg("scanText")}<input id="wb-psearch" placeholder="Search your writing" value="${esc(pageQuery)}" aria-label="Search pages"></label>
+    <div class="wb-pg-list">${rows || `<p class="wb-pg-none">No page has “${esc(pageQuery)}”.</p>`}</div>
+    <button class="wb-pg-new" data-newpage>${svg("plus")}New page</button>`;
+  if (focused) { const inp = $("#wb-psearch"); inp.focus(); inp.selectionStart = inp.selectionEnd = inp.value.length; }
+  requestAnimationFrame(() => el.querySelectorAll("canvas[data-thumb]").forEach(c => { const b = boards.find(x => x.id === c.dataset.thumb); if (b) drawThumb(c, b); }));
+}
+
 // a class going on right now: open its board (once per class meeting, so switching away sticks)
 async function classBoard() {
   const now = await isInClass().catch(() => null); if (!now) return;
   const code = now.course.code, key = `${code}@${now.start}`;
   if (lsGet("wb-auto") === key) return;
   lsSet("wb-auto", key);
-  let b = boards.find(x => x.course === code);
-  if (!b) { b = newBoard(code); b.course = code; boards.push(b); await ctx0.store.put(APP, b.id, dataOf(b)); }
+  let b = boards.find(x => x.course === code && x.day === now.start), made = false;
+  if (!b) {
+    // a page you started yourself earlier in this meeting counts as this meeting's page
+    b = pagesOf(code).find(x => x.day && x.day >= now.start - 15 * 60e3 && x.day < now.end) || null;
+    if (b) { b.day = now.start; await ctx0.store.put(APP, b.id, dataOf(b)); }
+    else { b = await newPage(code, now.start); made = true; }
+  }
   if (b !== board) {
     switchTo(b);
     const chip = $("#wb-classchip");
-    chip.innerHTML = `<span class="wb-cc-ic">${appIcon("schedule")}</span><span><b>${esc(code)} is on now</b> · opened its board</span><button data-x aria-label="Dismiss">${svg("x")}</button>`;
+    chip.innerHTML = `<span class="wb-cc-ic">${appIcon("schedule")}</span><span><b>${esc(code)} started</b> · ${made ? "new page for" : "back to"} ${esc(b.name)}</span><button data-x aria-label="Dismiss">${svg("x")}</button>`;
     chip.hidden = false;
     clearTimeout(chipT); chipT = setTimeout(() => { chip.hidden = true; }, Math.max(60e3, now.end - Date.now()));
   }
