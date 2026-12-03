@@ -82,16 +82,52 @@ export function placeSteps(steps, from, due, blocked = DEFAULT_BLOCKED) {
    Study sessions spread out, then a final review the night before. With units listed
    ("Functions", "Rate of change"), every unit is its own study step. With more units than
    evenings, units share an evening, back to back. Without units, 1 to 3 open sessions.
+   A unit can be light (one 30 min step) or heavy (two steps on different days, part 1 and 2).
    (Older saved plans may still have the longer kinds: gather, first, quiz, practice,
    mistakes, cheat, night, again. Those keep working.) */
 const at8 = (day, h = STEP_HOUR) => { const t = new Date(day); t.setHours(h, 0, 0, 0); return +t; };
 export const UNIT_MIN = 60;
-/** Units from typed text: one per line (or comma separated), no repeats. */
-export const unitsFrom = text => [...new Set(String(text || "").split(/[,\n]/).map(t => t.trim().replace(/^[-•*\d.)\s]+/, "").trim()).filter(Boolean))];
+// How big a unit is, written after it in the units box: "Derivatives (heavy)".
+// Light is one short step, normal one hour, heavy two one-hour steps on different days.
+export const SIZES = ["light", "normal", "heavy"];
+const SIZE_RE = /\s*[([]\s*(light|small|easy|normal|medium|heavy|big|hard)\s*[)\]]\s*$/i;
+const sizeWord = w => /light|small|easy/i.test(w) ? "light" : /heavy|big|hard/i.test(w) ? "heavy" : "normal";
+/** Units from typed text: one per line (or comma separated), no repeats. [{ title, size }] */
+export function unitList(text) {
+  const seen = new Set(), out = [];
+  for (const raw of String(text || "").split(/[,\n]/)) {
+    let t = raw.trim().replace(/^[-•*\d.)\s]+/, "").trim(), size = "normal";
+    const m = t.match(SIZE_RE);
+    if (m) { size = sizeWord(m[1]); t = t.slice(0, m.index).trim(); }
+    if (!t || seen.has(t.toLowerCase())) continue;
+    seen.add(t.toLowerCase()); out.push({ title: t, size });
+  }
+  return out;
+}
+export const unitsFrom = text => unitList(text).map(u => u.title);
+/** One line of the units box, with its size if it isn't normal. */
+export const unitLine = u => u.size && u.size !== "normal" ? `${u.title} (${u.size})` : u.title;
+/** Set the size of one unit in the units box text, keeping the other lines as typed. */
+export function setUnitSize(text, title, size) {
+  return String(text || "").split("\n").map(l => {
+    const [u] = unitList(l);
+    return u && u.title.toLowerCase() === String(title).toLowerCase() ? unitLine({ title: u.title, size }) : l;
+  }).join("\n");
+}
 
-/** Exam steps with dates. opts: { topics: [] } (the units) */
+/** Exam steps with dates. opts: { topics: [] } (the units: names, or { title, size }) */
 export function examPlan(from, due, blocked = DEFAULT_BLOCKED, { topics = [] } = {}) {
-  const ts = [...new Set(topics.map(t => t.trim()).filter(Boolean))];
+  // a heavy unit is two sessions: learn it, then come back to it another day
+  const seen = new Set(), ts = [];
+  for (const t of topics) {
+    const u = typeof t === "string" ? { title: t.trim(), size: "normal" } : { title: String(t.title || "").trim(), size: t.size || "normal" };
+    if (!u.title || seen.has(u.title.toLowerCase())) continue;
+    seen.add(u.title.toLowerCase());
+    if (u.size === "heavy") ts.push({ ...u, part: 1 }, { ...u, part: 2 });
+    else ts.push(u);
+  }
+  // part 2 of a heavy unit goes after every first pass, so the two land on different days
+  ts.sort((a, b) => (a.part === 2) - (b.part === 2));
   const nightBefore = startOfDay(due - 864e5);
   // working days: everything before the night before (or just today if the exam is tomorrow).
   // With under 3 open days, skipped days (Fri/Sat) get used too: it's crunch time.
@@ -109,7 +145,8 @@ export function examPlan(from, due, blocked = DEFAULT_BLOCKED, { topics = [] } =
   // spread them out: first one soon, last one a day or so before the final review
   const at = i => k === 1 ? Math.floor((n - 1) / 2) : Math.round(i * (n - 1) / (k - 1));
   for (let i = 0; i < k; i++) add(ts.length
-    ? { title: `Study ${ts[i]}`, estMin: UNIT_MIN, kind: "study", topic: ts[i] }
+    ? { title: ts[i].part ? `Study ${ts[i].title} (part ${ts[i].part})` : `Study ${ts[i].title}`, estMin: ts[i].size === "light" ? 30 : UNIT_MIN,
+      kind: "study", topic: ts[i].title, ...(ts[i].part ? { part: ts[i].part } : {}) }
     : { title: k === 1 ? "Study" : `Study (${i + 1} of ${k})`, estMin: 60, kind: "study" }, when(at(i)));
   // the night before (never in the past, never after the exam)
   const t = at8(nightBefore);
@@ -199,7 +236,7 @@ export function buildPlan(template, from, due, blocked = DEFAULT_BLOCKED, opts =
   const placed = template === "exam" ? examPlan(from, due, blocked, opts) : placeSteps(templateSteps(template, opts), from, due, blocked);
   return placed.map((s, i) => ({
     id: "s" + (i + 1) + Math.random().toString(36).slice(2, 6), title: s.title, date: s.date, estMin: s.estMin || 45, done: false,
-    ...(s.kind ? { kind: s.kind } : {}), ...(s.topic ? { topic: s.topic } : {}),
+    ...(s.kind ? { kind: s.kind } : {}), ...(s.topic ? { topic: s.topic } : {}), ...(s.part ? { part: s.part } : {}),
   }));
 }
 

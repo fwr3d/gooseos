@@ -548,5 +548,9 @@ button.ms-tag{border:0;cursor:pointer}
 .ms .cl-ms>.ms-lab{font:500 12px var(--k-sans);letter-spacing:.1em;text-transform:uppercase;color:var(--k-muted)}
 .ms .cl-ms-day{padding:8px 0}
 /* exam units: "From the syllabus" next to the units box */
+.ms-preview div em{flex:1;min-width:0;font-style:normal}
+.ms-size{flex:none;height:22px;padding:0 9px;border-radius:99px;border:1px solid var(--line);background:var(--surface-2);color:var(--muted);font:500 11.5px/1 var(--f-ui);cursor:pointer}
+.ms-size[data-size="heavy"]{background:var(--ink);border-color:var(--ink);color:var(--panel)}
+.ms-size[data-size="light"]{background:none}
 .ms-syl{margin-left:10px;border:0;background:none;padding:0;font:600 12.5px var(--k-sans,inherit);color:var(--k-ink,inherit);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .ms-units-h{display:flex;align-items:center;flex-wrap:wrap}

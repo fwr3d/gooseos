@@ -2,7 +2,7 @@
 // into small dated steps between now and the due date.
 //
 // Saved through the shared store as items of app "milestones":
-//   { title, course, template, due (ms), deadlineKey?, blockedDays: [0-6], steps: [{ id, title, date (ms), estMin, done, kind?, topic?, rating? }], created }
+//   { title, course, template, due (ms), deadlineKey?, blockedDays: [0-6], steps: [{ id, title, date (ms), estMin, done, kind?, topic?, part? (1 | 2, a heavy unit's two steps), rating? }], created }
 //   Exam steps carry kind ("study" | "review"). Older plans may have "gather" | "first" | "quiz" | "practice" |
 //   "mistakes" | "cheat" | "night" | "again"; a finished "quiz" step there asks Got it / Shaky (rating "good" | "shaky").
 //   A Shaky study step adds one "again" step, { kind: "again", topic, ref: "step:<id>" }.
@@ -15,7 +15,7 @@ import * as store from "../../store.js";
 import { svg } from "../../icons.js";
 import { dueLabel, toLocalInput } from "../deadlines/parse.js";
 import { knownCourses, courseColor } from "../deadlines/deadlines.js";
-import { TEMPLATES, DAY_NAMES, DEFAULT_BLOCKED, buildPlan, replan, shakyReviewDate, offBreaks, unitsFrom } from "./plan.js";
+import { TEMPLATES, DAY_NAMES, DEFAULT_BLOCKED, buildPlan, replan, shakyReviewDate, offBreaks, unitList, setUnitSize, SIZES } from "./plan.js";
 import { respace, balance, offDays } from "./spacing.js";
 import * as files from "../../files.js";
 import * as sync from "../../sync.js";
@@ -232,7 +232,7 @@ async function renderDetail(id) {
   const tool = (act, icon, label) => `<button class="ms-tool" data-act="${act}" aria-label="${label}" title="${label}">${svg(icon)}</button>`;
   const stepRow = s => {
     const late = !s.done && s.date < now, isSel = s.id === sel;
-    const ask = (s.kind === "study" || s.kind === "quiz") && s.done && !s.rating;
+    const ask = (s.kind === "study" || s.kind === "quiz") && s.done && !s.rating && s.part !== 1;
     const rated = s.rating ? `<button class="ms-tag ${s.rating === "good" ? "green" : "warm"}" data-act="rate-clear" title="Change how it went">${s.rating === "good" ? "got it" : "shaky"}</button>` : "";
     const hasAtt = onStep(s.id).length + docsOn(s.id).length > 0, pdf = onStep(s.id).find(files.isPdf);
     const when = s.done ? "" : `<span class="ms-when${late ? " late" : ""}">${esc(dayLabel(s.date))}<span class="ms-len"> · ${esc(lenLabel(s.estMin || 45))}</span>${late ? " · late" : ""}${s.offBreak ? `<span class="ms-moved"> · moved off ${esc(s.offBreak)}</span>` : s.movedFrom && now - (s.movedAt || 0) < 3 * 864e5 ? `<span class="ms-moved"> · moved from ${esc(shortDay(s.movedFrom))}</span>` : ""}</span>`;
@@ -538,19 +538,65 @@ async function syllabusUnits(course, due) {
   const prev = exams.reduce((t, d) => Math.max(t, d.due), 0);
   return [...new Set(topics.filter(t => t.date > prev && t.date <= due).map(t => t.title))];
 }
+/** Units as the units box shows them, read back from a plan's steps: two parts make a heavy unit, 30 min a light one. */
+function unitsOfSteps(steps) {
+  const by = new Map();
+  for (const s of steps) {
+    const k = s.topic.toLowerCase(), u = by.get(k) || { title: s.topic, size: "normal" };
+    if (s.part) u.size = "heavy"; else if ((s.estMin || 60) <= 30 && u.size !== "heavy") u.size = "light";
+    by.set(k, u);
+  }
+  return [...by.values()].map(u => u.size === "normal" ? u.title : `${u.title} (${u.size})`);
+}
+const SIZE_LABEL = { light: "Light", normal: "Normal", heavy: "Heavy" };
+/** Plan preview rows. A unit's study step has a size button (Light, Normal, Heavy) that changes it in the units box. */
+function planRows(steps) {
+  return steps.map(s => {
+    const size = s.part ? "heavy" : (s.estMin || 60) <= 30 ? "light" : "normal";
+    const chip = s.kind === "study" && s.topic && s.part !== 2
+      ? `<button type="button" class="ms-size" data-size-unit="${esc(s.topic)}" data-size="${size}" title="How big this unit is. Click to change.">${SIZE_LABEL[size]}</button>` : "";
+    return `<div><span>${esc(dueLabel(s.date))}</span><em>${esc(s.title)}</em>${chip}</div>`;
+  }).join("");
+}
+/** The size buttons in the preview, and "Get them from your AI" (copies a prompt that asks for the units). */
+function wireUnitsBox(f, box, redraw, info) {
+  f.addEventListener("click", async e => {
+    const b = e.target.closest("[data-size-unit]");
+    if (b) {
+      e.preventDefault();
+      const next = SIZES[(SIZES.indexOf(b.dataset.size) + 1) % SIZES.length];
+      box.value = setUnitSize(box.value, b.dataset.sizeUnit, next); redraw(); return;
+    }
+    if (e.target.closest("[data-ai]")) {
+      e.preventDefault();
+      const ok = await copyText(unitsPrompt(info()));
+      ctx0.toast(ok ? "Prompt copied. Paste it into your AI with your review sheet, then paste the list here." : "Couldn't copy the prompt.");
+      box.focus();
+    }
+  });
+}
+/** A prompt that turns a syllabus, review sheet or study guide into the units box's list. */
+function unitsPrompt({ title, course, due }) {
+  const when = due ? ` on ${new Date(due).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}` : "";
+  return [`I have an exam${title ? ` (${title})` : ""}${course ? ` for ${course}` : ""}${when}.`,
+    "From what I paste below (syllabus, review sheet, study guide or lecture list), list the units or topics this exam covers, in the order they were taught.",
+    "One per line and nothing else: no numbers, no bullets, no intro, no explanations. Keep each name short (2 to 5 words).",
+    'After a unit that is big or hard, add " (heavy)". After a small or easy one, add " (light)". Leave the rest as they are.',
+    "", "Here it is:", ""].join("\n");
+}
 /** "Split into units" on an exam plan: unfinished study steps become one step per unit. Finished steps,
     the final review and "again" steps stay. A unit you already finished a step for isn't added again. */
 async function openUnits(m) {
   const doneTopics = new Set(m.steps.filter(s => s.done && s.topic).map(s => s.topic.toLowerCase()));
-  const current = m.steps.filter(s => !s.done && s.kind === "study" && s.topic).map(s => s.topic);
+  const current = unitsOfSteps(m.steps.filter(s => !s.done && s.kind === "study" && s.topic));
   const fromSyl = await syllabusUnits(m.course, m.due);
   const breaks = await loadBreaks(), space = await spacing(), blocked = m.blockedDays || DEFAULT_BLOCKED;
   const back = document.createElement("div"); back.className = "ap-back";
   back.innerHTML = `<form class="ap-sheet ms-sheet" role="dialog" aria-modal="true" aria-label="Split into units" autocomplete="off">
     <h2>Split into units</h2>
     <p class="note" style="margin:0">Each unit gets its own study step before the final review. Finished steps stay.</p>
-    <label><span class="ms-units-h">Units (one per line)${fromSyl.length ? `<button type="button" class="ms-syl" data-syl>From the syllabus (${fromSyl.length})</button>` : ""}</span>
-      <textarea class="field" name="units" placeholder="Functions\nRate of change\nDerivatives">${esc(current.join("\n"))}</textarea></label>
+    <label for="mu-units"><span class="ms-units-h">Units (one per line)${fromSyl.length ? `<button type="button" class="ms-syl" data-syl>From the syllabus (${fromSyl.length})</button>` : ""}<button type="button" class="ms-syl" data-ai>Get them from your AI</button></span>
+      <textarea class="field" name="units" id="mu-units" placeholder="Functions\nRate of change\nDerivatives (heavy)">${esc(current.join("\n"))}</textarea></label>
     <label><span>New steps</span><div class="ms-preview" id="mu-preview"></div></label>
     <span class="ap-err" id="mu-err"></span>
     <div class="acts"><span></span><span style="display:flex;gap:8px"><button type="button" class="pill-btn secondary" data-cancel>Cancel</button><button class="pill-btn" type="submit">Split</button></span></div>
@@ -559,7 +605,7 @@ async function openUnits(m) {
   const f = back.querySelector("form"), close = () => back.remove();
   back.addEventListener("click", e => { if (e.target === back || e.target.closest("[data-cancel]")) close(); });
   const build = () => {
-    const units = unitsFrom(f.units.value).filter(u => !doneTopics.has(u.toLowerCase()));
+    const units = unitList(f.units.value).filter(u => !doneTopics.has(u.title.toLowerCase()));
     if (!units.length || m.due < Date.now()) return [];
     const fresh = buildPlan("exam", Date.now(), m.due, blocked, { topics: units }).filter(s => s.kind === "study");
     const keep = m.steps.filter(s => s.done || s.kind !== "study");
@@ -569,8 +615,9 @@ async function openUnits(m) {
   const preview = () => {
     const steps = build(), box = f.querySelector("#mu-preview");
     box.innerHTML = m.due < Date.now() ? `<div>This exam's date has passed.</div>`
-      : steps.filter(s => !s.done).map(s => `<div><span>${esc(dueLabel(s.date))}</span>${esc(s.title)}</div>`).join("") || `<div>Write the units above, one per line.</div>`;
+      : planRows(steps.filter(s => !s.done)) || `<div>Write the units above, one per line.</div>`;
   };
+  wireUnitsBox(f, f.units, preview, () => ({ title: m.title, course: m.course, due: m.due }));
   f.querySelector("[data-syl]")?.addEventListener("click", () => { f.units.value = fromSyl.join("\n"); preview(); });
   f.units.addEventListener("input", preview);
   preview();
@@ -609,7 +656,7 @@ async function openSheet({ edit, prefill = {} } = {}) {
       <label>Due<input class="field" type="datetime-local" name="due" required value="${m.due ? toLocalInput(m.due) : ""}"></label>
     </div>
     <div class="ms-tpl-l"><span>Template</span><div class="ms-tpls" id="ms-tpls"></div></div>
-    <label id="ms-extra-l" hidden><span id="ms-extra-h"></span><textarea class="field" name="extra" id="ms-extra"></textarea></label>
+    <label id="ms-extra-l" for="ms-extra" hidden><span id="ms-extra-h"></span><textarea class="field" name="extra" id="ms-extra"></textarea></label>
     <label>Skip these days<div class="ap-days">${DAY_NAMES.map((d, i) => `<button type="button" data-day="${i}" aria-pressed="${blocked.includes(i)}">${d}</button>`).join("")}</div></label>
     ${edit ? `<p class="note" style="margin:0" id="ms-edit-note"></p>` : ""}
     <label id="ms-preview-l" ${edit ? "hidden" : ""}><span>${edit ? "New steps" : "Plan"}</span><div class="ms-preview" id="ms-preview"></div></label>
@@ -626,7 +673,7 @@ async function openSheet({ edit, prefill = {} } = {}) {
   const opts = () => {
     const extra = (f.querySelector("#ms-extra")?.value || "");
     const t = mineOf(template);
-    return t ? { steps: t.steps } : template === "exam" ? { topics: unitsFrom(extra) } : template === "custom" ? { lines: extra.split("\n") } : {};
+    return t ? { steps: t.steps } : template === "exam" ? { topics: unitList(extra) } : template === "custom" ? { lines: extra.split("\n") } : {};
   };
   // template picker: the built-in ones, then yours, then a button to make one
   const drawTpls = () => {
@@ -664,14 +711,14 @@ async function openSheet({ edit, prefill = {} } = {}) {
     if (!due) { box.innerHTML = `<div>Pick a due date to see the plan.</div>`; return; }
     if (due < Date.now()) { box.innerHTML = `<div>That due date has already passed.</div>`; return; }
     const steps = plan(template, Date.now(), due, blocked, opts());
-    box.innerHTML = steps.length ? steps.map(s => `<div><span>${esc(dueLabel(s.date))}</span>${esc(s.title)}</div>`).join("")
+    box.innerHTML = steps.length ? planRows(steps)
       : `<div>Write your steps above, one per line.</div>`;
   };
   const showExtra = () => {
     const l = f.querySelector("#ms-extra-l"); if (!l) return;
     l.hidden = !(template === "exam" || template === "custom");
-    f.querySelector("#ms-extra-h").innerHTML = template === "exam" ? `Units (optional, one per line: each one gets its own study step)<button type="button" class="ms-syl" data-syl hidden></button>` : "Your steps (one per line)";
-    f.querySelector("#ms-extra").placeholder = template === "exam" ? "Functions\nRate of change\nDerivatives" : "Email the professor\nFirst draft\nFinal version";
+    f.querySelector("#ms-extra-h").innerHTML = template === "exam" ? `Units (optional, one per line: each one gets its own study step)<button type="button" class="ms-syl" data-syl hidden></button><button type="button" class="ms-syl" data-ai>Get them from your AI</button>` : "Your steps (one per line)";
+    f.querySelector("#ms-extra").placeholder = template === "exam" ? "Functions\nRate of change\nDerivatives (heavy)" : "Email the professor\nFirst draft\nFinal version";
     if (template === "exam") sylCheck();
   };
   // "From the syllabus": units the Syllabus Scanner found for this class, between its last exam and this one
@@ -689,6 +736,7 @@ async function openSheet({ edit, prefill = {} } = {}) {
   });
   f.due.addEventListener("input", () => { preview(); if (template === "exam") sylCheck(); });
   f.querySelector("#ms-extra")?.addEventListener("input", preview);
+  wireUnitsBox(f, f.querySelector("#ms-extra"), preview, () => ({ title: f.title.value.trim(), course: f.course.value.trim(), due: dueMs() }));
   showExtra(); preview();
 
   f.onsubmit = async e => {
