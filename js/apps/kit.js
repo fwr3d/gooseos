@@ -7,6 +7,15 @@ import { svg, appIcon } from "../icons.js";
 let cssOn = false;
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+/**
+ * Open another site (Claude, Brightspace…). In the Windows app a new window is dropped, so it
+ * navigates instead: the app catches any link off GooseOS, cancels it and hands it to the normal browser.
+ */
+export function openOutside(url) {
+  if (window.__GOOSE_DESKTOP__) { location.href = url; return; }
+  window.open(url, "_blank", "noopener");
+}
+
 /** Load kit.css once and give an app's view the shared look. */
 export function kit(el) {
   if (!cssOn) {

@@ -17,7 +17,7 @@
 import * as store from "../../store.js";
 import * as files from "../../files.js";
 import { svg } from "../../icons.js";
-import { kit, appBar, label } from "../kit.js";
+import { kit, appBar, label, openOutside } from "../kit.js";
 import { loadMilestones } from "../milestones/milestones.js";
 import { listDocs, saveDoc, parseQuestions, copyText } from "../milestones/workspace.js";
 import { GROUPS, OUT, homeGroup, promptContext, buildPrompt, claudeUrl } from "../milestones/prompts.js";
@@ -226,8 +226,8 @@ async function openPrompt(p) {
     if (e.target === back || e.target.closest("[data-x]")) { close(); return; }
     if (e.target.closest("[data-copy]")) { const ok = await copyText(ta.value); ctx0.toast(ok ? "Prompt copied" : "Couldn't copy. Select the text instead."); return; }
     if (e.target.closest("[data-go]")) {
-      window.open(claudeUrl(ta.value), "_blank", "noopener");
       await copyText(ta.value);
+      openOutside(claudeUrl(ta.value));
       const prev = runs.find(r => r.status === "waiting" && r.file === file);
       await saveRow({ id: prev ? prev.id : "r-" + uid(), label: p.label, mid: m.id, out: p.out, file, status: "waiting", created: Date.now() });
       const u = p.mine && mine.find(x => x.id === p.id);

@@ -13,7 +13,7 @@
 import * as store from "../../store.js";
 import * as files from "../../files.js";
 import { svg, appIcon } from "../../icons.js";
-import { kit, label as kLabel, popMenu } from "../kit.js";
+import { kit, label as kLabel, popMenu, openOutside } from "../kit.js";
 import { makePdf } from "./makepdf.js";
 import { notesPanel } from "../../notes-panel.js";
 
@@ -409,7 +409,7 @@ async function turnIn(box) {
   box.onclick = async e => {
     const x = e.target.closest("[data-x]")?.dataset.x, d = all.find(y => y.id === marks.deadline);
     if (!d) return;
-    if (x === "turnin") { if (d.url) window.open(d.url, "_blank", "noopener"); paint(true); }
+    if (x === "turnin") { if (d.url) openOutside(d.url); paint(true); }
     if (x === "notyet") paint();
     if (x === "done") {
       await (await import("../deadlines/deadlines.js")).complete(`deadlines:${d.id}`);

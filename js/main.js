@@ -75,6 +75,11 @@ function goHome() {
   if (openedFromHome) { openedFromHome = false; history.back(); }
   else { history.replaceState(null, "", location.pathname + location.search); route(); }
 }
+// In the Windows app, links that open a new tab would do nothing; send links to other sites through the browser instead.
+document.addEventListener("click", e => {
+  const a = window.__GOOSE_DESKTOP__ && e.target.closest('a[target="_blank"]');
+  if (a && /^https?:/i.test(a.href) && new URL(a.href).host !== location.host) { e.preventDefault(); location.href = a.href; }
+});
 document.addEventListener("click", e => {
   const o = e.target.closest("[data-open]");
   if (o) { if (o.dataset.open === "settings") { openSettings(); return; } openedFromHome = true; location.hash = o.dataset.open; return; }

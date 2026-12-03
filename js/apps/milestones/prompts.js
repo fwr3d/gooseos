@@ -11,6 +11,7 @@
 import { svg } from "../../icons.js";
 import * as store from "../../store.js";
 import { parseQuestions, copyText } from "./workspace.js";
+import { openOutside } from "../kit.js";
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const list = xs => xs.map(x => `- ${x}`).join("\n");
@@ -250,8 +251,8 @@ export function openPrompts(root, { m, step, docs, att, toast, save, onSaved }) 
     const ta = sheet.querySelector(".pr-text");
     if (e.target.closest("[data-copy]")) { const ok = await copyText(ta.value); if (toast) toast(ok ? "Prompt copied" : "Couldn't copy. Select the text instead."); return; }
     if (e.target.closest("[data-go]")) {
-      window.open(claudeUrl(ta.value), "_blank", "noopener");
       await copyText(ta.value);
+      openOutside(claudeUrl(ta.value));
       const file = fileFor(cur, c);
       run = { id: runKey(), label: cur.label, mid: c.m.id, ...(c.step ? { sid: c.step.id } : {}), out: cur.out, file, status: "waiting", created: Date.now() };
       try { const { id, ...data } = run; await store.put("prompts", id, data); } catch (err) { /* still works without the run */ }
