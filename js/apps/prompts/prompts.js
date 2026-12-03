@@ -17,7 +17,8 @@
 import * as store from "../../store.js";
 import * as files from "../../files.js";
 import { svg } from "../../icons.js";
-import { kit, appBar, label, openOutside } from "../kit.js";
+import { kit, appBar, appDot, label, openOutside } from "../kit.js";
+import { courseColor } from "../deadlines/deadlines.js";
 import { loadMilestones } from "../milestones/milestones.js";
 import { listDocs, saveDoc, parseQuestions, copyText } from "../milestones/workspace.js";
 import { GROUPS, OUT, homeGroup, promptContext, buildPrompt, claudeUrl } from "../milestones/prompts.js";
@@ -67,7 +68,8 @@ export async function status(now = Date.now()) {
 }
 
 /* ---------- state ---------- */
-let root = null, ctx0 = null, tab = "work", sel = null, editing = null;
+let root = null, ctx0 = null, tab = "work", sel = null, editing = null, query = "", alsoAll = false;
+let fileCount = new Map();   // plan id -> files attached to it
 let ms = [], runs = [], mine = [], docsByM = new Map(), attByM = new Map();
 const $ = s => root.querySelector(s);
 const active = () => ms.filter(m => !m.deadlineDone && m.steps.some(s => !s.done)).sort((a, b) => (a.due || Infinity) - (b.due || Infinity));
@@ -78,7 +80,10 @@ async function ctxFor(m) {
   return promptContext(m, null, docsByM.get(m.id), attByM.get(m.id));
 }
 async function load() {
-  [ms, runs, mine] = await Promise.all([loadMilestones().catch(() => []), loadRuns(), loadMine()]);
+  let att = [];
+  [ms, runs, mine, att] = await Promise.all([loadMilestones().catch(() => []), loadRuns(), loadMine(), files.list({ scope: "milestone" }).catch(() => [])]);
+  fileCount = new Map();
+  for (const f of att) { const id = String(f.owner || "").split(":")[1]; if (id) fileCount.set(id, (fileCount.get(id) || 0) + 1); }
   docsByM.clear(); attByM.clear();
   if (sel && !ms.some(m => m.id === sel)) sel = null;
 }
@@ -91,63 +96,106 @@ const promptRow = (p, c, big = false) => {
     <span class="grow"><b>${esc(p.label)}</b><span>${esc(why || (p.mine ? `${OUT[p.out]} · yours` : p.desc))}</span></span>
     <span class="pa-out">${esc(OUT[p.out])}</span></button>`;
 };
-function msRow(m) {
-  const on = current() && current().id === m.id, left = m.steps.filter(s => !s.done).length;
-  const waiting = runs.filter(r => r.mid === m.id && r.status === "waiting").length;
-  return `<button class="pa-m${on ? " on" : ""}" data-m="${esc(m.id)}" aria-pressed="${on}">
-    <span class="grow"><b>${esc(m.title)}</b><span>${esc([m.course, `${left} step${left === 1 ? "" : "s"} left`].filter(Boolean).join(" · "))}</span></span>
-    <span class="pa-when${m.due && m.due < Date.now() ? " late" : ""}">${esc(waiting ? `${waiting} waiting` : dueText(m.due))}</span></button>`;
+/* ---------- Working on: the plans you have going, as cards ---------- */
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+const dot = code => code ? `<i class="pa-dot" style="background:${courseColor(code)}"></i>` : "";
+function dueLong(t, now = Date.now()) {
+  if (!t) return "any time";
+  const days = Math.ceil((dayStartOf(t) - dayStartOf(now)) / D);
+  if (t < now) { const l = Math.max(1, Math.floor((now - t) / D)); return `late · ${plural(l, "day")}`; }
+  if (days === 0) return "today";
+  if (days === 1) return "tomorrow";
+  const wd = new Date(t).toLocaleDateString(undefined, { weekday: "short" });
+  return days < 7 ? `${wd} · in ${days} days` : md(t);
 }
+const dayStartOf = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); return +d; };
+const promptsFor = m => { const h = homeGroup({ kind: m.template || "custom", m }); const g = GROUPS.find(x => x.id === h) || GROUPS[0]; return g.prompts.length + (h === "any" ? 0 : GROUPS.find(x => x.id === "any").prompts.length); };
+function msCard(m) {
+  const on = current() && current().id === m.id, total = m.steps.length, done = m.steps.filter(s => s.done).length;
+  const late = m.due && m.due < Date.now(), waiting = runs.filter(r => r.mid === m.id && r.status === "waiting").length;
+  const nf = fileCount.get(m.id) || 0;
+  return `<button class="pa-mc${on ? " on" : ""}" data-m="${esc(m.id)}" aria-pressed="${on}">
+    <span class="pa-mc-top">${appDot("milestones", total ? done / total : 0)}<span class="pa-when${late ? " late" : ""}">${esc(dueLong(m.due))}</span></span>
+    <b>${esc(m.title)}</b>
+    <span class="pa-course">${m.course ? `${dot(m.course)}${esc(m.course)}` : "&nbsp;"}</span>
+    <small>${esc([plural(nf, "file"), waiting ? `${waiting} waiting on Claude` : plural(promptsFor(m), "prompt")].join(" · "))}</small></button>`;
+}
+/* where a prompt's answer will come from, as little chips */
+function sourcesOf(p, c) {
+  if (p.id === "shaky") return c.shaky.length ? [plural(c.shaky.length, "Shaky question")] : [];
+  const out = [];
+  if (p.mat && c.files.length) out.push(...c.files.slice(0, 2), ...(c.files.length > 2 ? [`+${c.files.length - 2} more`] : []));
+  if (c.exam && c.topics.length && !c.step && /guide|mock|cheat|practice|flash|plan/.test(p.id)) out.push(plural(c.topics.length, "topic"));
+  if (p.id === "plan" && c.open.length) out.push(plural(c.open.length, "session") + " left");
+  return out.slice(0, 3);
+}
+function reasonOf(p, c) {
+  if (p.id === "shaky") return `you marked ${c.shaky.length} Shaky`;
+  if (p.mat && c.files.length) return "built from your class files";
+  return c.exam ? `exam is ${c.when}` : `due ${c.when}`;
+}
+function bestCard(p, c, first) {
+  const chips = sourcesOf(p, c).map(s => `<span class="pa-src">${svg("file")}${esc(s)}</span>`).join("");
+  return `<div class="pa-bc">
+    <div class="pa-bc-h">${tile("MD", p.out)}<span class="grow"><b>${esc(p.label)}</b><span>${esc(p.desc)}</span></span></div>
+    ${chips ? `<div class="pa-srcs">${chips}</div>` : ""}
+    <div class="pa-bc-f"><span class="pa-why">${esc(reasonOf(p, c))}</span><button class="${first ? "ak-solid" : "ak-ghost"} sm" data-p="${esc(p.id)}">${svg("externalLink")}Make it</button></div></div>`;
+}
+const mini = (p, c, right = "") => {
+  const why = p.needs ? p.needs(c) : "";
+  return `<button class="pa-mini" data-p="${esc(p.id)}" ${why ? "disabled" : ""}>${tile("MD", p.out)}<span class="grow"><b>${esc(p.label)}</b><span>${esc(why || p.desc)}</span></span>${right || svg("externalLink")}</button>`;
+};
 function runRow(r) {
-  const m = ms.find(x => x.id === r.mid);
-  const where = m ? m.title : "a deleted milestone";
+  const m = ms.find(x => x.id === r.mid), where = m ? m.title : "a deleted plan";
   if (r.status === "waiting") return `<div class="pa-run" data-run="${esc(r.id)}">${tile("MD", r.out)}
-    <span class="grow"><b class="mono">${esc(r.file)}</b><span>${esc(r.label)} · ${esc(where)} · asked ${esc(ago(r.created))}</span></span>
-    <button class="ak-ghost sm" data-add="${esc(r.id)}">${svg("fileUp")}Add file</button>
-    <button class="ak-circle sm" data-paste="${esc(r.id)}" aria-label="Paste the answer instead">${svg("copy")}</button>
-    <button class="ak-circle sm" data-drop="${esc(r.id)}" aria-label="Stop waiting">${svg("x")}</button></div>`;
+    <span class="grow"><b class="mono">${esc(r.file)}</b><span>${dot(m && m.course)}${esc(where)} · asked ${esc(ago(r.created))}</span>
+      <span class="pa-run-acts"><button class="ak-ghost sm" data-add="${esc(r.id)}">${svg("fileUp")}Add file</button><button class="pa-link" data-paste="${esc(r.id)}">Paste instead</button><button class="pa-link" data-drop="${esc(r.id)}">Stop waiting</button></span></span>
+    <span class="pa-wait">waiting</span></div>`;
   return `<button class="pa-run back" data-open="${esc(r.mid)}">${tile("MD", r.out)}
-    <span class="grow"><b class="mono">${esc(r.file)}</b><span>${esc(OUT[r.out] || "Note")} · ${esc(where)}</span></span>
-    <span class="pa-when">${esc(ago(r.back))}</span></button>`;
+    <span class="grow"><b class="mono">${esc(r.file)}</b><span>${dot(m && m.course)}${esc(where)} · ${esc(OUT[r.out] || "Note")}</span></span>
+    <span class="pa-when">${esc(dayWord(r.back))}</span></button>`;
 }
+const dayWord = t => dayStartOf(t) === dayStartOf(Date.now()) ? "Today" : new Date(t).toLocaleDateString(undefined, { weekday: "short" });
 function emptyMs() {
   return `<div class="ak-card pa-empty"><b>Nothing to work on yet</b><span class="ap-hint">Prompts fill themselves in from a plan in Milestones: the class, the due date, the topics, what you marked Shaky and the files you attached.</span>
     <a class="pill-btn" href="#milestones/new">${svg("plus")}Make a plan</a></div>`;
 }
 function drawTabs() {
   const waiting = runs.filter(r => r.status === "waiting").length;
-  $("#pa-status").hidden = !waiting;
-  $("#pa-status").textContent = waiting ? `${waiting} waiting on Claude` : "";
+  const week = runs.filter(r => r.status === "back" && Date.now() - r.back < 7 * D).length;
+  const st = $("#pa-status");
+  st.textContent = waiting ? `${waiting} waiting on Claude` : week ? `${plural(week, "file")} from Claude this week` : "";
+  st.hidden = !st.textContent;
   for (const b of root.querySelectorAll("[data-tab]")) b.setAttribute("aria-pressed", String(b.dataset.tab === tab));
 }
-
 async function drawWork() {
   const list = active(), m = current();
-  if (!m) { $("#pa-main").innerHTML = emptyMs() + inbox(); return; }
+  if (!m) { $("#pa-main").innerHTML = `<div class="pa-work"><div class="pa-col">${emptyMs()}</div>${inbox()}</div>`; return; }
   const c = await ctxFor(m), home = homeGroup(c);
   const g = GROUPS.find(x => x.id === home) || GROUPS[0];
   const ready = g.prompts.filter(p => !(p.needs && p.needs(c)));
   const best = (c.shaky.length ? [g.prompts.find(p => p.id === "shaky"), ...ready] : ready).filter(Boolean).filter((p, i, a) => a.indexOf(p) === i).slice(0, 3);
   const rest = [...g.prompts.filter(p => !best.includes(p)), ...(home === "any" ? [] : GROUPS.find(x => x.id === "any").prompts)];
-  const knows = [m.course, `due ${c.when}`, c.topics.length ? `${c.topics.length} topics` : "", c.shaky.length ? `${c.shaky.length} Shaky` : "", c.files.length ? `${c.files.length} file${c.files.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");
-  $("#pa-main").innerHTML = `<div class="pa-cols">
-    <section class="pa-side">${label("Working on", String(list.length))}<div class="pa-ms">${list.map(msRow).join("")}</div>
-      <a class="pa-more" href="#milestones/new">${svg("plus")}New plan in Milestones</a></section>
-    <section class="pa-mid">
-      <div class="ak-card"><div class="pa-head"><div class="grow"><h2>${esc(m.title)}</h2><span class="ap-hint">Prompts fill in: ${esc(knows)}</span></div>
-        <a class="ak-ghost" href="#milestones/${encodeURIComponent(m.id)}">${svg("milestone")}Open</a></div>
-        ${label(`Best next for ${m.title}`)}<div class="pa-best">${best.map(p => promptRow(p, c, true)).join("")}</div></div>
-      ${mine.length ? `<div class="ak-card">${label("Your prompts", String(mine.length))}<div class="pa-list">${mine.slice(0, 4).map(u => promptRow(asPrompt(u), c)).join("")}</div></div>` : ""}
-      <div class="ak-card">${label(`Also for ${m.title}`, String(rest.length))}<div class="pa-list">${rest.map(p => promptRow(p, c)).join("")}</div></div>
-    </section>
-    <section class="pa-right">${inbox()}</section></div>`;
+  const shown = alsoAll ? rest : rest.slice(0, 6);
+  $("#pa-main").innerHTML = `<div class="pa-work"><div class="pa-col">
+    ${label("Working on", "from Milestones")}
+    <div class="pa-mcs">${list.map(msCard).join("")}</div>
+    <div class="pa-sec">${label(`Best next for ${m.title}`, `<a href="#milestones/${encodeURIComponent(m.id)}">Open the plan ›</a>`)}
+      <div class="pa-best">${best.map((p, i) => bestCard(p, c, i === 0)).join("")}</div></div>
+    <div class="ak-card">${label(`Also for ${m.title}`, rest.length > 6 ? `<button class="pa-link" data-also>${alsoAll ? "Fewer" : `${rest.length - 6} more`}</button>` : "")}
+      <div class="pa-grid">${shown.map(p => mini(p, c)).join("")}</div></div>
+    <div class="ak-card">${label("Your prompts", mine.length ? String(mine.length) : "")}
+      ${mine.length ? `<div class="pa-grid">${mine.slice(0, 6).map(u => mini(asPrompt(u), c, `<span class="pa-used">${u.uses ? `used ${u.uses}×` : "new"}</span>`)).join("")}</div>`
+        : `<span class="ap-hint">Write a prompt once and GooseOS fills in the blanks every time. <button class="pa-link" data-tab="yours">Write one</button></span>`}</div>
+  </div>${inbox()}</div>`;
 }
 function inbox() {
-  const waiting = runs.filter(r => r.status === "waiting"), back = runs.filter(r => r.status === "back").slice(0, 6);
-  return `<div class="ak-card pa-inbox">${label("Waiting on Claude", waiting.length ? String(waiting.length) : "")}
-    ${waiting.length ? `<div class="pa-list">${waiting.map(runRow).join("")}</div>` : `<span class="ap-hint">When you make something in Claude it shows here until the file comes back.</span>`}
-    <div class="pa-drop" id="pa-drop">${svg("fileUp")}<span><b>Drop the file Claude made</b><span>gooseos- files go to the right plan by themselves</span></span></div>
-    ${back.length ? `${label("Back from Claude")}<div class="pa-list">${back.map(runRow).join("")}</div>` : ""}</div>`;
+  const waiting = runs.filter(r => r.status === "waiting"), back = runs.filter(r => r.status === "back").slice(0, 8);
+  return `<aside class="ak-card pa-inbox">${label("Made by Claude", back.length ? "newest first" : "")}
+    ${waiting.length || back.length ? `<div class="pa-runs">${waiting.map(runRow).join("")}${back.map(runRow).join("")}</div>`
+      : `<span class="ap-hint">Files Claude makes for you show up here, filed on the plan they belong to.</span>`}
+    <span class="ap-spacer"></span>
+    <button class="pa-drop" id="pa-drop">${svg("download")}<b>Drop the file Claude made</b><span>gooseos- files go to the right plan by themselves</span></button></aside>`;
 }
 function targetPicker() {
   const list = active(), m = current();
@@ -157,10 +205,12 @@ function targetPicker() {
 async function drawLibrary() {
   const m = current();
   if (!m) { $("#pa-main").innerHTML = emptyMs(); return; }
-  const c = await ctxFor(m), all = GROUPS.reduce((n, g) => n + g.prompts.length, 0);
-  $("#pa-main").innerHTML = `<div class="pa-libtop">${targetPicker()}<span class="ap-hint">${all} prompts · ${mine.length} yours</span></div>
-    <div class="pa-shelves">${GROUPS.map(g => `<div class="ak-card">${label(g.label, String(g.prompts.length))}<div class="pa-list">${g.prompts.map(p => promptRow(p, c)).join("")}</div></div>`).join("")}
-    ${mine.length ? `<div class="ak-card">${label("Yours", String(mine.length))}<div class="pa-list">${mine.map(u => promptRow(asPrompt(u), c)).join("")}</div></div>` : ""}</div>`;
+  const c = await ctxFor(m), all = GROUPS.reduce((n, g) => n + g.prompts.length, 0), q = query.trim().toLowerCase();
+  const hit = p => !q || `${p.label} ${p.desc} ${OUT[p.out]}`.toLowerCase().includes(q);
+  const shelves = [...GROUPS.map(g => ({ label: g.label, ps: g.prompts.filter(hit) })), { label: "Yours", ps: mine.map(asPrompt).filter(hit) }].filter(x => x.ps.length);
+  $("#pa-main").innerHTML = `<div class="pa-libtop">${targetPicker()}<span class="ap-hint">${q ? `${shelves.reduce((n, x) => n + x.ps.length, 0)} match “${esc(query.trim())}”` : `${all} prompts · ${mine.length} yours`}</span></div>
+    ${shelves.length ? `<div class="pa-shelves">${shelves.map(x => `<div class="ak-card">${label(x.label, String(x.ps.length))}<div class="pa-list">${x.ps.map(p => promptRow(p, c)).join("")}</div></div>`).join("")}</div>`
+      : `<div class="ak-card pa-empty"><b>No prompt matches “${esc(query.trim())}”</b><span class="ap-hint">Write your own in Yours and it will.</span></div>`}`;
 }
 async function drawYours() {
   const m = current(), c = m ? await ctxFor(m) : null;
@@ -294,13 +344,14 @@ async function mount(el, ctx) {
   const link = document.createElement("link"); link.rel = "stylesheet"; link.href = new URL("./prompts.css", import.meta.url).href;
   document.head.appendChild(link);
   kit(el); el.classList.add("pa");
-  el.innerHTML = `${appBar({ id: APP, name: "Prompts", statusId: "pa-status" })}
-    <div class="ap-scroll"><div class="ap-body">
-      <div class="ak-tabs pa-tabs"><button data-tab="work">Working on</button><button data-tab="lib">Library</button><button data-tab="yours">Yours</button></div>
-      <div id="pa-main"></div></div></div>`;
+  el.innerHTML = `${appBar({ id: APP, name: "Prompts", statusId: "pa-status", right: `<label class="pa-search">${svg("scanText")}<input id="pa-q" placeholder="Search ${GROUPS.reduce((n, g) => n + g.prompts.length, 0)} prompts" aria-label="Search prompts"></label>` })}
+    <div class="ap-scroll"><div class="ap-body"><div id="pa-main"></div></div></div>`;
+  el.querySelector(".ak-title").insertAdjacentHTML("afterend", `<span class="pa-seg" role="tablist"><button data-tab="work">Working on</button><button data-tab="lib">Library</button><button data-tab="yours">Yours</button></span>`);
+  el.querySelector("#pa-q").addEventListener("input", e => { query = e.target.value; if (query.trim() && tab !== "lib") tab = "lib"; draw(); });
   el.addEventListener("click", async e => {
-    const t = e.target.closest("[data-tab]"); if (t) { tab = t.dataset.tab; draw(); return; }
-    const mb = e.target.closest("[data-m]"); if (mb) { sel = mb.dataset.m; draw(); return; }
+    const t = e.target.closest("[data-tab]"); if (t) { tab = t.dataset.tab; if (tab !== "lib") { query = ""; el.querySelector("#pa-q").value = ""; } draw(); return; }
+    if (e.target.closest("[data-also]")) { alsoAll = !alsoAll; draw(); return; }
+    const mb = e.target.closest("[data-m]"); if (mb) { sel = mb.dataset.m; alsoAll = false; draw(); return; }
     const pb = e.target.closest("[data-p]"); if (pb) { openPrompt(findPrompt(pb.dataset.p)); return; }
     const ab = e.target.closest("[data-add]"); if (ab) { pickFile(runs.find(r => r.id === ab.dataset.add)); return; }
     const pa = e.target.closest("[data-paste]"); if (pa) { pasteInstead(runs.find(r => r.id === pa.dataset.paste)); return; }
