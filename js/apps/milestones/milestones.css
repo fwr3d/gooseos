@@ -527,3 +527,9 @@ button.ms-tag{border:0;cursor:pointer}
 .ms .ms-tpls button[aria-pressed="true"]{background:var(--ink);color:var(--panel)}
 .ms .ms-tpls .ms-tpl-new{border:1px dashed var(--line-strong);background:none;color:var(--k-blue)}
 :root .ms.ak .ms-list>:is(.ms-addstep,.ms-morerow){border-top:1px solid var(--line)}
+.ms .ms-sub>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.ms #ms-steps{border-radius:18px}
+/* class notes under the workspace: a card like the ones above it */
+.ms .cl-ms{margin:0;padding:14px 16px;gap:6px;background:var(--k-card);border:1px solid var(--k-line);border-radius:22px;box-shadow:var(--k-shadow)}
+.ms .cl-ms>.ms-lab{font:500 12px var(--k-sans);letter-spacing:.1em;text-transform:uppercase;color:var(--k-muted)}
+.ms .cl-ms-day{padding:8px 0}
