@@ -10,22 +10,29 @@
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&family=Geist+Mono:wght@400&family=Caveat:wght@500&display=swap">
 <style>
 :root{
   --page:#efede8; --panel:#fbfaf7; --surface-2:#f3f1ec; --chip:#e6e3dc;
   --ink:#121214; --muted:#6b6862; --faint:#8a867e; --line:#e2ded5; --line-strong:#cdc8bd; --tile-bd:#d9d4c9;
-  --blue:#2f62e8; --orange:#e8582a; --orange-dark:#a8360f; --purple:#7d55d0; --purple-dark:#50309a; --purple-pale:#c9b8ef;
-  --goose:#ff9f1c; --gray-c:#b4b4b9;
+  --blue:#2f62e8; --orange:#e8582a; --green:#23915a; --purple:#7d55d0; --purple-pale:#c9b8ef;
+  --warm-bg:#fdebe3; --warm-fg:#a8360f; --blue-bg:#e5ecfd; --blue-fg:#1b3f9e; --violet-bg:#efe9fa; --violet-fg:#50309a; --green-bg:#e1f3e9; --green-fg:#11613a;
+  --goose:#ff9f1c;
   --lift:0 1px 2px rgba(18,18,20,.06),0 8px 24px rgba(18,18,20,.10);
   --f:"Geist","Inter",system-ui,sans-serif;
+  --mono:"Geist Mono",ui-monospace,Consolas,monospace;
+  --ease:cubic-bezier(.2,.7,.2,1);
   color-scheme:light;
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
-body{margin:0;background:var(--page);color:var(--ink);font-family:var(--f);-webkit-font-smoothing:antialiased}
+body{margin:0;background:var(--page);color:var(--ink);font-family:var(--f);-webkit-font-smoothing:antialiased;overflow-x:hidden}
 a{color:inherit}
 .wrap{max-width:1120px;margin:0 auto;padding-left:40px;padding-right:40px}
+
+/* scroll reveal */
+.js [data-reveal]{opacity:0;transform:translateY(28px);transition:opacity .8s var(--ease),transform .8s var(--ease);transition-delay:var(--d,0s)}
+.js [data-reveal].in{opacity:1;transform:none}
 
 /* wordmark */
 .mark{font:600 24px/1 var(--f);letter-spacing:-.05em;white-space:nowrap;text-decoration:none}
@@ -35,7 +42,6 @@ a{color:inherit}
 .mark.small{font-size:20px}
 .eye{transform-box:fill-box;transform-origin:center;animation:blink 4s infinite}
 @keyframes blink{0%,90%,100%{transform:scaleY(1)}93%{transform:scaleY(.1)}96%{transform:scaleY(1)}}
-@media (prefers-reduced-motion:reduce){.eye{animation:none}html{scroll-behavior:auto}}
 
 /* header */
 .top{display:flex;align-items:center;justify-content:space-between;padding-top:22px;padding-bottom:22px}
@@ -49,13 +55,13 @@ a{color:inherit}
 .hero h1{margin:0}
 .pitch{margin:0;font-size:22px;font-weight:300;letter-spacing:-.01em;color:var(--muted);max-width:560px;line-height:1.4}
 .cta-box{display:flex;flex-direction:column;align-items:center;gap:12px;margin-top:10px}
-.cta{display:inline-flex;align-items:center;justify-content:center;gap:10px;height:54px;padding:0 28px;border:0;border-radius:99px;background:var(--ink);color:var(--panel);font:500 16px var(--f);text-decoration:none;box-shadow:var(--lift);cursor:pointer;transition:transform .12s}
-.cta:hover{transform:translateY(-1px)}
+.cta{display:inline-flex;align-items:center;justify-content:center;gap:10px;height:54px;padding:0 28px;border:0;border-radius:99px;background:var(--ink);color:var(--panel);font:500 16px var(--f);text-decoration:none;box-shadow:var(--lift);cursor:pointer;transition:transform .15s var(--ease)}
+.cta:hover{transform:translateY(-2px)}
 .cta:active{transform:translateY(0)}
 .cta svg{width:16px;height:16px}
 .meta{font-size:13px;color:var(--faint);max-width:420px;line-height:1.45}
 
-/* app window screenshot */
+/* app window */
 .shot-row{display:flex;justify-content:center}
 .window{background:var(--panel);border:1px solid var(--line);border-radius:22px;box-shadow:var(--lift);overflow:hidden;width:100%;max-width:1040px}
 .titlebar{height:40px;display:flex;align-items:center;gap:10px;padding-left:16px;border-bottom:1px solid var(--line);background:var(--surface-2)}
@@ -74,13 +80,6 @@ a{color:inherit}
 .app{display:flex;flex-direction:column;align-items:center;width:140px}
 .app b{font-size:14px;font-weight:500;margin-top:12px}
 .app small{font-size:12px;color:var(--muted);margin-top:2px;white-space:nowrap}
-.tile{position:relative;width:92px;height:92px;border-radius:50%;background:var(--panel);border:1px solid transparent;display:grid;place-items:center;flex:none}
-.tile.sm{width:64px;height:64px}
-.tile.orange{background:var(--orange)}
-.tile.purple{background:var(--purple)}
-.tile.outline{border-color:var(--tile-bd)}
-.tile .ring{position:absolute;inset:-1px;width:calc(100% + 2px);height:calc(100% + 2px)}
-.tile .glyph{width:44%;height:44%}
 .widgets{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .widget{background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:16px 18px;height:120px;display:flex;flex-direction:column;gap:6px;font-size:13px}
 .widget .label{font-size:12px;font-weight:500;color:var(--muted)}
@@ -90,98 +89,170 @@ a{color:inherit}
 .dl-row{display:flex;justify-content:space-between}
 .dl-row:first-of-type{margin-top:auto}
 
+/* app icons, same drawing as the app */
+.hi{position:relative;width:92px;height:92px;border-radius:50%;background:var(--panel);border:1px solid var(--tile-bd);display:grid;place-items:center;flex:none}
+.hi.fill{border-color:transparent}
+.hi.ringed{border-color:transparent}
+.hi > svg.g{width:44%;height:44%}
+.hi .ga{fill:var(--ink)}
+.hi .gb{fill:var(--cb)}
+.hi.fill .ga{fill:var(--page)}
+.hi.fill .gb{fill:var(--cc)}
+.hi[data-k="orange"]{--cb:#e8582a;--cc:#a8360f}
+.hi[data-k="blue"]{--cb:#2f62e8;--cc:#1b3f9e}
+.hi[data-k="green"]{--cb:#23915a;--cc:#11613a}
+.hi[data-k="purple"]{--cb:#7d55d0;--cc:#50309a}
+.hi[data-k="ink"]{--cb:#b4b4b9;--cc:#9a9aa0}
+.hi.fill[data-k="orange"]{background:#e8582a}
+.hi.fill[data-k="purple"]{background:#7d55d0}
+.hi .ring{position:absolute;inset:-1px;width:calc(100% + 2px);height:calc(100% + 2px)}
+.hi .ring circle{fill:none;stroke-width:3}
+.hi .ring .track{stroke:var(--line)}
+.hi .ring .fillc{stroke:var(--cb);stroke-linecap:round}
+.in .hi .ring .fillc{animation:ring 1.6s var(--ease) both;animation-delay:.3s}
+@keyframes ring{from{stroke-dasharray:0 400}}
+.hi.sm{width:30px;height:30px}
+.hi.md{width:52px;height:52px}
+
 /* sections */
-.section{padding-top:96px}
-.section h2{margin:0 0 24px;font-size:32px;font-weight:400;letter-spacing:-.03em}
+.section{padding-top:120px}
+.section h2{margin:0 0 28px;font-size:40px;font-weight:400;letter-spacing:-.035em}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:22px;box-shadow:var(--lift)}
+
+/* feature rows with a live demo */
+.feature{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:56px;align-items:center;padding-top:110px}
+.feature:nth-of-type(even){grid-template-columns:minmax(0,7fr) minmax(0,5fr)}
+.feature:nth-of-type(even) .copy{order:2}
+.copy .kick{display:flex;align-items:center;gap:10px;font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.copy h3{margin:14px 0 12px;font-size:36px;font-weight:400;letter-spacing:-.035em;line-height:1.1}
+.copy p{margin:0;font-size:16px;color:var(--muted);line-height:1.55;max-width:400px}
+.demo{padding:22px;min-height:340px;position:relative;overflow:hidden}
+
+/* demo 1: syllabus */
+.syl{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px}
+.syl-doc{background:var(--surface-2);border-radius:14px;padding:14px 12px;font:400 12.5px/1.5 var(--mono);display:flex;flex-direction:column;gap:3px}
+.syl-doc .ln{padding:4px 8px;border-radius:7px;transition:background .35s,color .35s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.syl-doc .ln.dl{background:var(--warm-bg);color:var(--warm-fg)}
+.syl-doc .ln.off{background:var(--blue-bg);color:var(--blue-fg)}
+.syl-doc .ln.gr{background:var(--violet-bg);color:var(--violet-fg)}
+.syl-doc .ln.skip{color:var(--faint);text-decoration:line-through}
+.syl-doc .scan{position:absolute;left:22px;width:calc(53.5% - 22px);height:2px;background:var(--ink);opacity:0;top:36px;transition:top .5s var(--ease),opacity .3s}
+.syl-out{display:flex;flex-direction:column;gap:10px}
+.box{border:1px solid var(--line);border-radius:14px;padding:10px 12px;background:var(--panel)}
+.box-h{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.box-items{display:flex;flex-direction:column;gap:6px;margin-top:8px;min-height:22px}
+.item{display:flex;justify-content:space-between;gap:8px;font-size:13px;opacity:0;transform:translateX(-10px);transition:opacity .45s var(--ease),transform .45s var(--ease)}
+.item.show{opacity:1;transform:none}
+.item span:last-child{color:var(--muted);white-space:nowrap}
+.steps-chips{position:absolute;right:22px;bottom:18px;display:flex;gap:6px}
+.chip{font-size:11.5px;font-weight:500;padding:5px 10px;border-radius:99px;background:var(--chip);color:var(--muted);transition:background .3s,color .3s}
+.chip.on{background:var(--ink);color:var(--panel)}
+
+/* demo 2: reminders */
+.rem{display:flex;flex-direction:column;gap:22px}
+.seg{display:flex;gap:3px;padding:3px;border-radius:99px;background:var(--chip);align-self:flex-start}
+.seg span{font-size:12.5px;font-weight:500;padding:7px 14px;border-radius:99px;color:var(--muted);transition:background .3s,color .3s}
+.seg span.on{background:var(--ink);color:var(--panel)}
+.rm-item{display:flex;align-items:center;gap:12px}
+.rm-item .t{font-size:15px;font-weight:500}
+.rm-item .s{font-size:12.5px;color:var(--muted);margin-top:2px}
+.track{position:relative;height:56px;margin:4px 6px 0}
+.track .bar{position:absolute;left:0;right:0;top:20px;height:2px;background:var(--line)}
+.track .late{position:absolute;left:75%;right:0;top:20px;height:2px;background:var(--orange);opacity:.45}
+.track .due{position:absolute;left:75%;top:8px;height:26px;width:2px;background:var(--ink)}
+.track .due::after{content:"Due";position:absolute;top:30px;left:50%;transform:translateX(-50%);font-size:11px;font-weight:500;color:var(--ink)}
+.track .now{position:absolute;left:0;top:34px;font-size:11px;color:var(--faint)}
+.track .dot{position:absolute;top:15px;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:var(--purple);border:2px solid var(--panel);transform:scale(0);transition:transform .35s var(--ease)}
+.track .dot.late{background:var(--orange)}
+.track .dot.show{transform:scale(1)}
+.rm-class{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted)}
+.rm-class i{width:8px;height:8px;border-radius:50%;background:var(--blue)}
+.toast{position:absolute;right:22px;bottom:22px;left:22px;max-width:360px;margin-left:auto;display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;background:var(--panel);border:1px solid var(--line);box-shadow:var(--lift);transform:translateY(130%);opacity:0;transition:transform .5s var(--ease),opacity .4s}
+.toast.show{transform:none;opacity:1}
+.toast .t{font-size:13.5px;font-weight:500}
+.toast .s{font-size:12px;color:var(--muted)}
+.toast .acts{margin-left:auto;display:flex;gap:6px}
+.toast .acts span{font-size:12px;font-weight:500;padding:6px 10px;border-radius:99px;background:var(--chip)}
+
+/* demo 3: whiteboard */
+.wb{padding:0;display:flex;flex-direction:column}
+.wb-bar{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.wb-bar b{font-size:14px;font-weight:500}
+.wb-chip{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:12px;font-weight:500;padding:6px 12px;border-radius:99px;background:var(--blue-bg);color:var(--blue-fg);opacity:0;transform:translateY(-6px);transition:opacity .4s,transform .4s var(--ease)}
+.wb-chip.show{opacity:1;transform:none}
+.wb-chip i{width:7px;height:7px;border-radius:50%;background:var(--blue);animation:pulse 1.6s infinite}
+@keyframes pulse{50%{opacity:.35}}
+.wb svg.paper{display:block;width:100%;height:300px;background:#fdfcfa}
+.wb .ink{fill:none;stroke:var(--ink);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.wb .hl{fill:none;stroke:var(--goose);stroke-opacity:.38;stroke-width:16;stroke-linecap:round}
+.wb .blue{stroke:var(--blue)}
+.wb .draw{transition:stroke-dashoffset var(--t,1s) linear}
+.wb text{font:500 26px "Caveat",cursive;fill:var(--ink);opacity:0;transition:opacity .5s}
+.wb text.show{opacity:1}
+.wb-tools{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);display:flex;gap:4px;padding:5px;border-radius:99px;background:var(--panel);border:1px solid var(--line);box-shadow:var(--lift)}
+.wb-tools span{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;transition:background .3s}
+.wb-tools span.on{background:var(--ink)}
+.wb-tools span.on svg{stroke:var(--panel)}
+.wb-tools svg{width:15px;height:15px;fill:none;stroke:var(--ink);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+/* demo 4: wallet */
+.wal{display:flex;flex-direction:column;gap:18px}
+.wal-k{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.wal-big{font-size:64px;font-weight:500;letter-spacing:-.04em;line-height:1;font-variant-numeric:tabular-nums}
+.wal-big small{font-size:18px;font-weight:400;color:var(--muted);letter-spacing:0;margin-left:6px}
+.wal-week{display:flex;justify-content:space-between;font-size:13px;color:var(--muted)}
+.wal-week b{color:var(--ink);font-weight:500;font-variant-numeric:tabular-nums}
+.wal-bar{position:relative;height:12px;border-radius:99px;background:var(--surface-2);overflow:hidden}
+.wal-bar span{position:absolute;inset:0 auto 0 0;border-radius:99px;background:var(--green);transition:width .9s var(--ease)}
+.wal-bar i{position:absolute;top:0;bottom:0;background:var(--orange);opacity:.55;border-radius:99px;transition:left .9s var(--ease),width .9s var(--ease)}
+.wal-row{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;opacity:0;transform:translateY(10px);transition:opacity .45s var(--ease),transform .45s var(--ease)}
+.wal-row.show{opacity:1;transform:none}
+.wal-row .t{font-size:14px;font-weight:500}
+.wal-row .s{font-size:12px;color:var(--muted)}
+.wal-row .amt{margin-left:auto;font-size:14px;font-weight:500;color:var(--orange)}
+.wal-held{font-size:12px;color:var(--warm-fg);background:var(--warm-bg);padding:3px 8px;border-radius:99px;opacity:0;transition:opacity .4s}
+.wal-held.show{opacity:1}
+
+/* the rest of the apps */
+.rest{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.rest .card{padding:20px;display:flex;gap:14px;align-items:flex-start}
+.rest h3{margin:2px 0 4px;font-size:16px;font-weight:500;letter-spacing:-.01em}
+.rest p{margin:0;font-size:13.5px;color:var(--muted);line-height:1.45}
+
+/* steps + specs */
 .steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
 .step{padding:22px 24px;display:flex;flex-direction:column;gap:10px}
 .num{width:34px;height:34px;border-radius:50%;background:var(--chip);display:grid;place-items:center;font-size:14px;font-weight:600}
-.step h3,.feature h3{margin:6px 0 0;font-size:18px;font-weight:500;letter-spacing:-.01em}
-.step p,.feature p{margin:0;font-size:14px;color:var(--muted);line-height:1.5}
+.step h3{margin:6px 0 0;font-size:18px;font-weight:500;letter-spacing:-.01em}
+.step p{margin:0;font-size:14px;color:var(--muted);line-height:1.5}
 .note{margin:16px 0 0;font-size:13px;color:var(--muted);line-height:1.5}
 .note b{font-weight:600;color:var(--ink)}
-.features{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
-.feature{padding:24px;display:flex;flex-direction:column;gap:8px}
-.feature h3{font-size:17px;margin-top:8px}
-.feature p{line-height:1.45}
-.more{margin:16px 0 0;font-size:14px;color:var(--muted);line-height:1.5}
+.specs{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}
+.specs span{font-size:13px;padding:7px 13px;border-radius:99px;border:1px solid var(--line);color:var(--muted);background:var(--panel)}
+
+/* faq + footer */
 .faq{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 40px;border-top:1px solid var(--line)}
 .faq div{padding:18px 0;border-bottom:1px solid var(--line)}
 .faq h3{margin:0;font-size:16px;font-weight:500;letter-spacing:-.01em}
 .faq p{margin:6px 0 0;font-size:14px;color:var(--muted);line-height:1.5}
-footer{padding-top:96px;padding-bottom:48px}
+.last{margin-top:120px;padding:56px 40px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:18px}
+.last h2{margin:0;font-size:40px;font-weight:400;letter-spacing:-.035em}
+footer{padding-top:72px;padding-bottom:48px}
 .foot{border-top:1px solid var(--line);padding-top:24px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;font-size:14px}
 .foot nav{display:flex;gap:20px}
 .foot nav a{color:var(--muted);text-decoration:none}
 .foot nav a:hover{color:var(--ink)}
 
-/* app icons (same drawing as the app) */
-.hi{position:relative;width:56px;height:56px;border-radius:50%;background:var(--panel);border:1px solid var(--tile-bd);display:grid;place-items:center;flex:none}
-.hi svg{width:46%;height:46%}
-.hi .ga{fill:var(--ink)}
-.hi .gb{fill:var(--cb)}
-.hi[data-k="orange"]{--cb:#e8582a}
-.hi[data-k="blue"]{--cb:#2f62e8}
-.hi[data-k="green"]{--cb:#23915a}
-.hi[data-k="purple"]{--cb:#7d55d0}
-.hi[data-k="ink"]{--cb:#b4b4b9}
-.hi.sm{width:40px;height:40px}
-
-/* apps that talk to each other */
-.lede{margin:-12px 0 24px;font-size:16px;color:var(--muted);line-height:1.5;max-width:620px}
-.flows{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
-.flow{padding:22px 24px;display:flex;flex-direction:column;gap:12px}
-.fl-chain{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.fl-arrow{width:18px;height:18px;color:var(--faint);flex:none}
-.fl-to{display:flex;gap:6px}
-.flow h3{margin:6px 0 0;font-size:17px;font-weight:500;letter-spacing:-.01em}
-.flow p{margin:0;font-size:14px;color:var(--muted);line-height:1.5}
-
-/* every app */
-.apps-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
-.app-card{padding:22px;display:flex;flex-direction:column;gap:8px}
-.app-card h3{margin:8px 0 0;font-size:17px;font-weight:500;letter-spacing:-.01em}
-.app-card p{margin:0;font-size:14px;color:var(--muted);line-height:1.45}
-
-/* your stuff */
-.trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
-.trust{padding:22px 24px;display:flex;flex-direction:column;gap:8px}
-.trust .ic{width:34px;height:34px;border-radius:50%;background:var(--chip);display:grid;place-items:center}
-.trust .ic svg{width:17px;height:17px}
-.trust h3{margin:6px 0 0;font-size:17px;font-weight:500;letter-spacing:-.01em}
-.trust p{margin:0;font-size:14px;color:var(--muted);line-height:1.5}
-
-/* specs and what's new */
-.duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
-.list-card{padding:22px 24px}
-.list-card .label{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
-.list-card ul{list-style:none;margin:14px 0 0;padding:0}
-.list-card li{display:flex;gap:12px;padding:11px 0;border-top:1px solid var(--line);font-size:14px;line-height:1.45}
-.list-card li:first-child{border-top:0;padding-top:0}
-.list-card li b{font-weight:500;min-width:120px}
-.list-card li span{color:var(--muted)}
-.list-card .ver{display:inline-block;margin-left:8px;font-size:12px;font-weight:500;padding:3px 9px;border-radius:99px;background:var(--chip);color:var(--ink);letter-spacing:0;text-transform:none}
-
-/* last call */
-.last{margin-top:96px;padding:48px 40px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:14px}
-.last h2{margin:0;font-size:36px;font-weight:400;letter-spacing:-.03em}
-.last p{margin:0 0 8px;font-size:16px;color:var(--muted)}
-
 /* smaller screens */
-@media (max-width:900px){
-  .apps-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
-  .flows,.trio{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .features{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media (max-width:960px){
+  .feature,.feature:nth-of-type(even){grid-template-columns:1fr;gap:28px;padding-top:88px}
+  .feature:nth-of-type(even) .copy{order:0}
+  .copy p{max-width:560px}
+  .rest{grid-template-columns:repeat(2,minmax(0,1fr))}
   .apps{gap:20px}
   .app{width:110px}
 }
 @media (max-width:720px){
-  .apps-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .flows,.trio,.duo{grid-template-columns:1fr}
-  .last{margin-top:64px;padding:36px 20px}
-  .last h2{font-size:28px}
-  .list-card li{flex-direction:column;gap:2px}
   .wrap{padding-left:20px;padding-right:20px}
   .top nav a:not(.strong){display:none}
   .hero{padding-top:44px}
@@ -191,13 +262,26 @@ footer{padding-top:96px;padding-bottom:48px}
   .screen-head{flex-direction:column;align-items:flex-start}
   .apps{flex-wrap:wrap}
   .app{width:calc(50% - 10px)}
-  .tile{width:72px;height:72px}
-  .widgets,.steps,.faq{grid-template-columns:1fr}
-  .section{padding-top:64px}
+  .apps .hi{width:72px;height:72px}
+  .widgets,.steps,.faq,.rest{grid-template-columns:1fr}
+  .section{padding-top:80px}
+  .section h2,.copy h3,.last h2{font-size:30px}
+  .syl{grid-template-columns:1fr}
+  .syl-doc .scan{display:none}
+  .demo{min-height:0}
+  .steps-chips{position:static;margin-top:4px}
+  .toast{position:relative;left:auto;right:auto;bottom:auto;margin:0;max-width:none}
+  .wal-big{font-size:52px}
+  .last{margin-top:80px;padding:40px 20px}
 }
-@media (max-width:460px){
-  .apps-grid{grid-template-columns:1fr}
-  .features{grid-template-columns:1fr}
+
+/* reduced motion: everything is shown in its finished state */
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  .eye,.wb-chip i{animation:none}
+  .js [data-reveal]{opacity:1;transform:none;transition:none}
+  .in .hi .ring .fillc{animation:none}
+  .item,.toast,.wal-row,.wb-chip,.track .dot,.wb text{transition:none}
 }
 </style>
 </head>
@@ -205,15 +289,13 @@ footer{padding-top:96px;padding-bottom:48px}
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="goose" viewBox="0 0 14 10"><circle cx="5" cy="5" r="5" fill="#ff9f1c"/><path d="M9.2 3.2L14 5L9.2 6.8Z" fill="#ff9f1c"/><ellipse cx="6.3" cy="3.6" rx="1" ry="1" fill="#fbfaf7"/></symbol>
-  <symbol id="g-deadlines" viewBox="0 0 48 48"><path d="M24 9a15 15 0 1 0 0 30a15 15 0 1 0 0-30zM24 13a11 11 0 1 1 0 22a11 11 0 1 1 0-22z" fill="#efede8" fill-rule="evenodd"/><path d="M24 24V15A9 9 0 0 1 31.8 28.5Z" fill="#a8360f"/></symbol>
-  <symbol id="g-bell-light" viewBox="0 0 48 48"><path d="M24 7c-7 0-11 5-11 12v8l-4 6h30l-4-6v-8c0-7-4-12-11-12z" fill="#efede8"/><path d="M19.5 35.5a4.5 4.5 0 0 0 9 0z" fill="#50309a"/></symbol>
-  <symbol id="g-bell-dark" viewBox="0 0 48 48"><path d="M24 7c-7 0-11 5-11 12v8l-4 6h30l-4-6v-8c0-7-4-12-11-12z" fill="#121214"/><path d="M19.5 35.5a4.5 4.5 0 0 0 9 0z" fill="#7d55d0"/></symbol>
+  <symbol id="win" viewBox="0 0 16 16"><path d="M1 2.6l5.6-.8v5.5H1zM7.4 1.7L15 .6v6.7H7.4zM1 8.1h5.6v5.5L1 12.8zM7.4 8.1H15v7.3l-7.6-1.1z" fill="currentColor"/></symbol>
 </svg>
 
 <header class="wrap top">
   <a class="mark" href="/" aria-label="GooseOS">Goose<svg aria-hidden="true"><use href="#goose"/></svg><span class="os">OS</span></a>
   <nav>
-    <a href="#steps">How it works</a>
+    <a href="#action">In action</a>
     <a href="#apps">Apps</a>
     <a href="#faq">Questions</a>
     <a class="strong" href="#top">Download</a>
@@ -222,18 +304,15 @@ footer{padding-top:96px;padding-bottom:48px}
 
 <main>
 <section class="wrap hero" id="top" aria-label="Download">
-  <h1 class="mark big" aria-label="GooseOS">Goose<svg viewBox="0 0 14 10" aria-hidden="true"><circle cx="5" cy="5" r="5" fill="#ff9f1c"/><path d="M9.2 3.2L14 5L9.2 6.8Z" fill="#ff9f1c"/><ellipse class="eye" cx="6.3" cy="3.6" rx="1" ry="1" fill="#fbfaf7"/></svg><span class="os">OS</span></h1>
-  <p class="pitch">Your classes, deadlines and notes as one home screen of apps that talk to each other.</p>
-  <div class="cta-box">
-    <a class="cta" id="cta" href="https://github.com/fwr3d/gooseos/releases/latest/download/GooseOS-Setup.exe">
-      <svg id="cta-win" viewBox="0 0 16 16" aria-hidden="true"><path d="M1 2.6l5.6-.8v5.5H1zM7.4 1.7L15 .6v6.7H7.4zM1 8.1h5.6v5.5L1 12.8zM7.4 8.1H15v7.3l-7.6-1.1z" fill="currentColor"/></svg>
-      <span id="cta-text">Download for Windows</span>
-    </a>
+  <h1 class="mark big" aria-label="GooseOS" data-reveal>Goose<svg viewBox="0 0 14 10" aria-hidden="true"><circle cx="5" cy="5" r="5" fill="#ff9f1c"/><path d="M9.2 3.2L14 5L9.2 6.8Z" fill="#ff9f1c"/><ellipse class="eye" cx="6.3" cy="3.6" rx="1" ry="1" fill="#fbfaf7"/></svg><span class="os">OS</span></h1>
+  <p class="pitch" data-reveal style="--d:.08s">Your classes, deadlines and notes as one home screen of apps that talk to each other.</p>
+  <div class="cta-box" data-reveal style="--d:.16s">
+    <a class="cta" href="https://github.com/fwr3d/gooseos/releases/latest/download/GooseOS-Setup.exe"><svg aria-hidden="true"><use href="#win"/></svg><span>Download for Windows</span></a>
     <span class="meta" id="meta">v1.1 · Windows 10/11 · 1 MB</span>
   </div>
 </section>
 
-<section class="wrap shot-row" aria-label="What GooseOS looks like">
+<section class="wrap shot-row" aria-label="What GooseOS looks like" data-reveal style="--d:.24s">
   <div class="window" role="img" aria-label="The GooseOS home screen in its own window">
     <div class="titlebar">
       <span class="name">GooseOS</span>
@@ -249,38 +328,15 @@ footer{padding-top:96px;padding-bottom:48px}
         <div class="tabs"><span class="on">Today</span><span>Class</span><span>Study</span><span>Life</span></div>
       </div>
       <div class="apps">
-        <div class="app">
-          <span class="tile">
-            <svg class="ring" viewBox="0 0 108 108"><circle cx="54" cy="54" r="51" fill="none" stroke="#e2ded5" stroke-width="3"/><circle cx="54" cy="54" r="51" fill="none" stroke="#2f62e8" stroke-width="3" stroke-linecap="round" stroke-dasharray="128.2 400" transform="rotate(-90 54 54)"/></svg>
-            <svg class="glyph" viewBox="0 0 48 48"><path d="M11 31a13 13 0 0 1 26 0zM22.5 8h3v6h-3zM9.3 15.4l2.1-2.1 4.2 4.2-2.1 2.1zM36.6 13.3l2.1 2.1-4.2 4.2-2.1-2.1z" fill="#121214"/><path d="M6 34h36v4H6z" fill="#2f62e8"/></svg>
-          </span>
-          <b>Today</b><small>5 things</small>
-        </div>
-        <div class="app">
-          <span class="tile orange"><svg class="glyph"><use href="#g-deadlines"/></svg></span>
-          <b>Deadlines</b><small>13h · 1 late</small>
-        </div>
-        <div class="app">
-          <span class="tile">
-            <svg class="ring" viewBox="0 0 108 108"><circle cx="54" cy="54" r="51" fill="none" stroke="#e2ded5" stroke-width="3"/><circle cx="54" cy="54" r="51" fill="none" stroke="#2f62e8" stroke-width="3" stroke-linecap="round" stroke-dasharray="160.2 400" transform="rotate(-90 54 54)"/></svg>
-            <svg class="glyph" viewBox="0 0 48 48"><path d="M10 10h28a3 3 0 0 1 3 3v24a3 3 0 0 1-3 3H10a3 3 0 0 1-3-3V13a3 3 0 0 1 3-3zM11 19v17h26V19z" fill="#121214" fill-rule="evenodd"/><path d="M14 22h10v5H14zM24 29h10v5H24z" fill="#2f62e8"/></svg>
-          </span>
-          <b>Schedule</b><small>MATH 261 · 38m left</small>
-        </div>
-        <div class="app">
-          <span class="tile purple"><svg class="glyph"><use href="#g-bell-light"/></svg></span>
-          <b>Reminders</b><small>2:00 · Email TA</small>
-        </div>
+        <div class="app"><span class="hi ringed" data-k="blue" data-icon="today" data-ring="128.2"></span><b>Today</b><small>5 things</small></div>
+        <div class="app"><span class="hi fill" data-k="orange" data-icon="deadlines"></span><b>Deadlines</b><small>13h · 1 late</small></div>
+        <div class="app"><span class="hi ringed" data-k="blue" data-icon="schedule" data-ring="160.2"></span><b>Schedule</b><small>MATH 261 · 38m left</small></div>
+        <div class="app"><span class="hi fill" data-k="purple" data-icon="reminders"></span><b>Reminders</b><small>2:00 · Email TA</small></div>
       </div>
       <div class="widgets">
         <div class="widget">
           <span class="label">Today · 70 min free at 11:20</span>
-          <span class="timeline">
-            <span style="left:0;width:27.7%"></span>
-            <span style="left:37.5%;width:9.7%"></span>
-            <span style="left:58.3%;width:8.3%;background:var(--purple-pale)"></span>
-            <i style="left:22.5%"></i>
-          </span>
+          <span class="timeline"><span style="left:0;width:27.7%"></span><span style="left:37.5%;width:9.7%"></span><span style="left:58.3%;width:8.3%;background:var(--purple-pale)"></span><i style="left:22.5%"></i></span>
         </div>
         <div class="widget">
           <span class="label">Deadlines</span>
@@ -292,116 +348,147 @@ footer{padding-top:96px;padding-bottom:48px}
   </div>
 </section>
 
-<section class="wrap section" id="together" aria-labelledby="together-h">
-  <h2 id="together-h">Apps that talk to each other</h2>
-  <p class="lede">Add something once and every app that needs it sees it. No copying due dates between five different places.</p>
-  <div class="flows">
-    <div class="card flow">
-      <div class="fl-chain"><span class="hi sm" data-k="blue"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M5 12c6-2 12-1 17.5 2v25C17 36 11 35 5 37zM25.5 14c5.5-3 11.5-4 17.5-2v25c-6-2-12-1-17.5 2z" fill-rule="evenodd"/><path class="gb" d="M33 9h5v13l-2.5-2-2.5 2z" fill-rule="evenodd"/></svg></span><svg class="fl-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="fl-to"><span class="hi sm" data-k="orange"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M24 9a15 15 0 1 0 0 30a15 15 0 1 0 0-30zM24 13a11 11 0 1 1 0 22a11 11 0 1 1 0-22z" fill-rule="evenodd"/><path class="gb" d="M24 24V15A9 9 0 0 1 31.8 28.5Z" fill-rule="evenodd"/></svg></span><span class="hi sm" data-k="blue"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M10 10h28a3 3 0 0 1 3 3v24a3 3 0 0 1-3 3H10a3 3 0 0 1-3-3V13a3 3 0 0 1 3-3zM11 19v17h26V19z" fill-rule="evenodd"/><path class="gb" d="M14 22h10v5H14zM24 29h10v5H24z" fill-rule="evenodd"/></svg></span><span class="hi sm" data-k="ink"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M10 26h7v13h-7zM20.5 18h7v21h-7z" fill-rule="evenodd"/><path class="gb" d="M31 9h7v30h-7z" fill-rule="evenodd"/></svg></span></span></div>
-      <h3>Scan a syllabus once</h3><p>Due dates go to Deadlines, days off go to Schedule and grading weights go to Grades.</p>
+<div id="action">
+
+<section class="wrap feature" aria-labelledby="f1">
+  <div class="copy" data-reveal>
+    <div class="kick"><span class="hi sm" data-k="blue" data-icon="syllabus"></span>Syllabus</div>
+    <h3 id="f1">Drop in a syllabus. Get the whole semester.</h3>
+    <p>It finds every due date, day off and grading weight, and files each one in the app that needs it.</p>
+  </div>
+  <div class="card demo syl" id="d-syl" data-reveal style="--d:.1s" aria-label="Syllabus scan demo">
+    <div class="syl-doc" aria-hidden="true">
+      <div class="ln">Week 1  Jan 12  Introduction</div>
+      <div class="ln">PA1 due Feb 3 at 11:59 PM</div>
+      <div class="ln">Midterm 1: Wed Feb 24 (in class)</div>
+      <div class="ln">Office hours Tue 2–4 PM</div>
+      <div class="ln">Spring Break Mar 15–19, no classes</div>
+      <div class="ln">Homework 30%, Exams 50%, Labs 20%</div>
+      <div class="ln">PA2 due Mar 30 at 11:59 PM</div>
+      <div class="ln">Final exam: May 4, 8 AM</div>
+      <span class="scan"></span>
     </div>
-    <div class="card flow">
-      <div class="fl-chain"><span class="hi sm" data-k="orange"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M24 9a15 15 0 1 0 0 30a15 15 0 1 0 0-30zM24 13a11 11 0 1 1 0 22a11 11 0 1 1 0-22z" fill-rule="evenodd"/><path class="gb" d="M24 24V15A9 9 0 0 1 31.8 28.5Z" fill-rule="evenodd"/></svg></span><svg class="fl-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="fl-to"><span class="hi sm" data-k="purple"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M24 7c-7 0-11 5-11 12v8l-4 6h30l-4-6v-8c0-7-4-12-11-12z" fill-rule="evenodd"/><path class="gb" d="M19.5 35.5a4.5 4.5 0 0 0 9 0z" fill-rule="evenodd"/></svg></span><span class="hi sm" data-k="blue"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M11 31a13 13 0 0 1 26 0zM22.5 8h3v6h-3zM9.3 15.4l2.1-2.1 4.2 4.2-2.1 2.1zM36.6 13.3l2.1 2.1-4.2 4.2-2.1-2.1z" fill-rule="evenodd"/><path class="gb" d="M6 34h36v4H6z" fill-rule="evenodd"/></svg></span></span></div>
-      <h3>Nothing sneaks up on you</h3><p>Anything with a due date gets reminders and shows up on Today until you mark it done.</p>
+    <div class="syl-out">
+      <div class="box"><div class="box-h"><span class="hi sm" data-k="orange" data-icon="deadlines"></span>Deadlines</div><div class="box-items">
+        <div class="item" data-i="1"><span>PA1</span><span>Feb 3</span></div>
+        <div class="item" data-i="2"><span>Midterm 1</span><span>Feb 24</span></div>
+        <div class="item" data-i="6"><span>PA2</span><span>Mar 30</span></div>
+        <div class="item" data-i="7"><span>Final exam</span><span>May 4</span></div>
+      </div></div>
+      <div class="box"><div class="box-h"><span class="hi sm" data-k="blue" data-icon="schedule"></span>Schedule</div><div class="box-items">
+        <div class="item" data-i="4"><span>Spring Break</span><span>No class</span></div>
+      </div></div>
+      <div class="box"><div class="box-h"><span class="hi sm" data-k="ink" data-icon="grades"></span>Grades</div><div class="box-items">
+        <div class="item" data-i="5"><span>HW 30 · Exams 50 · Labs 20</span><span>Weights</span></div>
+      </div></div>
     </div>
-    <div class="card flow">
-      <div class="fl-chain"><span class="hi sm" data-k="blue"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M10 10h28a3 3 0 0 1 3 3v24a3 3 0 0 1-3 3H10a3 3 0 0 1-3-3V13a3 3 0 0 1 3-3zM11 19v17h26V19z" fill-rule="evenodd"/><path class="gb" d="M14 22h10v5H14zM24 29h10v5H24z" fill-rule="evenodd"/></svg></span><svg class="fl-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="fl-to"><span class="hi sm" data-k="ink"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M6 9h36v26H6zM9.5 12.5v19h29v-19zM14.5 35h3.5l-3 7h-3.5zM30 35h3.5l3 7H33z" fill-rule="evenodd"/><path class="gb" d="M13 27l7-7 5 5 9-9 2.2 2.2L25 29.4l-5-5-4.8 4.8z" fill-rule="evenodd"/></svg></span></span></div>
-      <h3>Notes land in the right place</h3><p>Open Whiteboard during class and it goes straight to that class's board.</p>
+    <div class="steps-chips" aria-hidden="true"><span class="chip">1 Add</span><span class="chip">2 Review</span><span class="chip">3 Import</span></div>
+  </div>
+</section>
+
+<section class="wrap feature" aria-labelledby="f2">
+  <div class="copy" data-reveal>
+    <div class="kick"><span class="hi sm" data-k="purple" data-icon="reminders"></span>Reminders</div>
+    <h3 id="f2">Reminders that won't let it slide.</h3>
+    <p>The closer something gets, the more often it nudges you, and it keeps going once it's late. Pick how pushy. It waits while you're in class.</p>
+  </div>
+  <div class="card demo rem" id="d-rem" data-reveal style="--d:.1s" aria-label="Reminders demo">
+    <div class="seg" aria-hidden="true"><span data-m="chill">Chill</span><span data-m="normal">Normal</span><span data-m="relentless">Relentless</span></div>
+    <div class="rm-item"><span class="hi md fill" data-k="orange" data-icon="deadlines"></span><div><div class="t">Lab 4 writeup</div><div class="s">CS 18000 · due tonight 11:59 PM</div></div></div>
+    <div class="track" aria-hidden="true"><span class="bar"></span><span class="late"></span><span class="due"></span><span class="now">Now</span></div>
+    <div class="rm-class"><i></i>Holding during CS 18000, back at 11:20</div>
+    <div class="toast" aria-hidden="true"><span class="hi sm fill" data-k="purple" data-icon="reminders"></span><div><div class="t">Lab 4 writeup</div><div class="s">Due in 2 hours</div></div><div class="acts"><span>Done</span><span>Snooze</span></div></div>
+  </div>
+</section>
+
+<section class="wrap feature" aria-labelledby="f3">
+  <div class="copy" data-reveal>
+    <div class="kick"><span class="hi sm" data-k="ink" data-icon="whiteboard"></span>Whiteboard</div>
+    <h3 id="f3">Your notes land on the right class.</h3>
+    <p>Open Whiteboard during a lecture and it's already on that class's board. Pen, highlighter, shapes and text on graph paper.</p>
+  </div>
+  <div class="card demo wb" id="d-wb" data-reveal style="--d:.1s" aria-label="Whiteboard demo">
+    <div class="wb-bar"><b>MA 261</b><span class="wb-chip"><i></i>Class is on now, opened its board</span></div>
+    <svg class="paper" viewBox="0 0 560 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs><pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="rgba(60,50,30,.10)" stroke-width="1"/></pattern></defs>
+      <rect width="560" height="300" fill="url(#grid)"/>
+      <path class="hl draw" d="M66 62 H250"/>
+      <path class="ink draw" d="M60 250 V40 M60 250 H330"/>
+      <path class="ink blue draw" d="M70 235 C120 230 150 200 180 150 S240 60 310 55"/>
+      <path class="ink draw" d="M380 90 C410 70 450 80 440 110 C432 130 400 128 402 150 M402 170 v4"/>
+      <path class="ink draw" d="M175 150 m-8 0 a8 8 0 1 0 16 0 a8 8 0 1 0 -16 0"/>
+      <text x="70" y="70">Partial derivatives</text>
+      <text x="196" y="146">critical point</text>
+      <text x="370" y="210">ask in office hours</text>
+    </svg>
+    <div class="wb-tools" aria-hidden="true">
+      <span data-tool="pen"><svg viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16z"/></svg></span>
+      <span data-tool="hl"><svg viewBox="0 0 24 24"><path d="M9 11l-5 5v4h4l5-5M9 11l6-6 4 4-6 6z"/></svg></span>
+      <span data-tool="text"><svg viewBox="0 0 24 24"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg></span>
+      <span data-tool="shape"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg></span>
     </div>
-    <div class="card flow">
-      <div class="fl-chain"><span class="hi sm" data-k="orange"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M24 9a15 15 0 1 0 0 30a15 15 0 1 0 0-30zM24 13a11 11 0 1 1 0 22a11 11 0 1 1 0-22z" fill-rule="evenodd"/><path class="gb" d="M24 24V15A9 9 0 0 1 31.8 28.5Z" fill-rule="evenodd"/></svg></span><svg class="fl-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="fl-to"><span class="hi sm" data-k="green"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M10 13h28a3 3 0 0 1 3 3v19a3 3 0 0 1-3 3H10a3 3 0 0 1-3-3V16a3 3 0 0 1 3-3z" fill-rule="evenodd"/><path class="gb" d="M29 21h12v9H29a4.5 4.5 0 0 1 0-9zM12 8h19l2 5H12z" fill-rule="evenodd"/></svg></span></span></div>
-      <h3>Bills count before they're paid</h3><p>Add dues or rent as a deadline with a price, and Wallet holds that money back from what's safe to spend.</p>
-    </div>
-    <div class="card flow">
-      <div class="fl-chain"><span class="hi sm" data-k="purple"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M33.64 13.51A15 15 0 1 1 14.36 13.51L17.25 16.96A10.5 10.5 0 1 0 30.75 16.96Z" fill-rule="evenodd"/><path class="gb" d="M11.6 10.2L21.2 10.7L20 20.2Z" fill-rule="evenodd"/></svg></span><svg class="fl-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="fl-to"><span class="hi sm" data-k="blue"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M11 31a13 13 0 0 1 26 0zM22.5 8h3v6h-3zM9.3 15.4l2.1-2.1 4.2 4.2-2.1 2.1zM36.6 13.3l2.1 2.1-4.2 4.2-2.1-2.1z" fill-rule="evenodd"/><path class="gb" d="M6 34h36v4H6z" fill-rule="evenodd"/></svg></span></span></div>
-      <h3>Sunday sets up the week</h3><p>Pick three must-dos and they stay pinned to the top of Today all week.</p>
-    </div>
-    <div class="card flow">
-      <div class="fl-chain"><span class="hi sm" data-k="orange"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M24 9a15 15 0 1 0 0 30a15 15 0 1 0 0-30zM24 13a11 11 0 1 1 0 22a11 11 0 1 1 0-22z" fill-rule="evenodd"/><path class="gb" d="M24 24V15A9 9 0 0 1 31.8 28.5Z" fill-rule="evenodd"/></svg></span><svg class="fl-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="fl-to"><span class="hi sm" data-k="ink"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M18 13l3 3-8 8 8 8-3 3L7 24zM30 13l-3 3 8 8-8 8 3 3 11-11z" fill-rule="evenodd"/><path class="gb" d="M26.5 9h4l-9 30h-4z" fill-rule="evenodd"/></svg></span><span class="hi sm" data-k="purple"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M13 7h3.5v34H13z" fill-rule="evenodd"/><path class="gb" d="M16.5 9H37l-5 7 5 7H16.5z" fill-rule="evenodd"/></svg></span></span></div>
-      <h3>Start from the assignment</h3><p>Open a deadline in Code or Milestones and its due countdown comes with it.</p>
-    </div>
+  </div>
+</section>
+
+<section class="wrap feature" aria-labelledby="f4">
+  <div class="copy" data-reveal>
+    <div class="kick"><span class="hi sm" data-k="green" data-icon="wallet"></span>Wallet</div>
+    <h3 id="f4">Know what you can actually spend.</h3>
+    <p>Dues and rent you still owe come out first, so "safe to spend" means safe. No bank login, just what you log.</p>
+  </div>
+  <div class="card demo wal" id="d-wal" data-reveal style="--d:.1s" aria-label="Wallet demo">
+    <div class="wal-k">Safe to spend today</div>
+    <div class="wal-big"><span id="wal-day">$23</span><small>a day</small></div>
+    <div class="wal-week"><span>Left this week</span><b id="wal-week">$104</b></div>
+    <div class="wal-bar"><span id="wal-fill" style="width:70%"></span><i id="wal-held" style="left:70%;width:0"></i></div>
+    <div class="wal-row"><span class="hi md fill" data-k="orange" data-icon="deadlines"></span><div><div class="t">Frat dues</div><div class="s">Deadlines · due Friday</div></div><span class="wal-held">Held back</span><span class="amt">$60</span></div>
+  </div>
+</section>
+
+</div>
+
+<section class="wrap section" id="apps" aria-labelledby="apps-h">
+  <h2 id="apps-h" data-reveal>Plus nine more</h2>
+  <div class="rest">
+    <div class="card" data-reveal><span class="hi md" data-k="blue" data-icon="today"></span><div><h3>Today</h3><p>Classes, what's due and your must-dos on one screen.</p></div></div>
+    <div class="card" data-reveal style="--d:.06s"><span class="hi md" data-k="orange" data-icon="deadlines"></span><div><h3>Deadlines</h3><p>Every due date in one list. Brightspace dates come in on their own.</p></div></div>
+    <div class="card" data-reveal style="--d:.12s"><span class="hi md" data-k="blue" data-icon="schedule"></span><div><h3>Schedule</h3><p>Classes, labs and PSOs, with what's on now and next.</p></div></div>
+    <div class="card" data-reveal><span class="hi md" data-k="purple" data-icon="milestones"></span><div><h3>Milestones</h3><p>Big projects and exams split into dated steps.</p></div></div>
+    <div class="card" data-reveal style="--d:.06s"><span class="hi md" data-k="ink" data-icon="grades"></span><div><h3>Grades</h3><p>Your grade now, and what you need on the rest.</p></div></div>
+    <div class="card" data-reveal style="--d:.12s"><span class="hi md" data-k="purple" data-icon="reset"></span><div><h3>Weekly Reset</h3><p>Five minutes on Sunday to set up the week.</p></div></div>
+    <div class="card" data-reveal><span class="hi md" data-k="ink" data-icon="pdf"></span><div><h3>PDF</h3><p>Write on a PDF and save a copy to turn in.</p></div></div>
+    <div class="card" data-reveal style="--d:.06s"><span class="hi md" data-k="ink" data-icon="transfer"></span><div><h3>Transfer</h3><p>Files from one PC show up on your others.</p></div></div>
+    <div class="card" data-reveal style="--d:.12s"><span class="hi md" data-k="ink" data-icon="code"></span><div><h3>Code</h3><p>Run Python with tables and charts, next to the assignment.</p></div></div>
   </div>
 </section>
 
 <section class="wrap section" id="steps" aria-labelledby="steps-h">
-  <h2 id="steps-h">What happens next</h2>
+  <h2 id="steps-h" data-reveal>Up and running in a minute</h2>
   <div class="steps">
-    <div class="card step"><span class="num">1</span><h3>Download</h3><p>Get GooseOS-Setup.exe. It is about 1 MB.</p></div>
-    <div class="card step"><span class="num">2</span><h3>Open it</h3><p>Double-click it in your Downloads. It installs in a few seconds.</p></div>
-    <div class="card step"><span class="num">3</span><h3>Sign in</h3><p>Use your GooseOS account. Everything you already have shows up.</p></div>
+    <div class="card step" data-reveal><span class="num">1</span><h3>Download</h3><p>Get GooseOS-Setup.exe. It's about 1 MB.</p></div>
+    <div class="card step" data-reveal style="--d:.08s"><span class="num">2</span><h3>Open it</h3><p>Double-click it in your Downloads. It installs in a few seconds.</p></div>
+    <div class="card step" data-reveal style="--d:.16s"><span class="num">3</span><h3>Sign in</h3><p>Use your GooseOS account. Everything you already have shows up.</p></div>
   </div>
-  <p class="note">If Windows shows a warning, click <b>More info → Run anyway</b>. That goes away once the app is signed.</p>
-</section>
-
-<section class="wrap section" id="apps" aria-labelledby="apps-h">
-  <h2 id="apps-h">Every app</h2>
-  <p class="lede">Thirteen apps, one home screen. They all come with the download.</p>
-  <div class="apps-grid">
-    <div class="card app-card"><span class="hi" data-k="blue"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M11 31a13 13 0 0 1 26 0zM22.5 8h3v6h-3zM9.3 15.4l2.1-2.1 4.2 4.2-2.1 2.1zM36.6 13.3l2.1 2.1-4.2 4.2-2.1-2.1z" fill-rule="evenodd"/><path class="gb" d="M6 34h36v4H6z" fill-rule="evenodd"/></svg></span><h3>Today</h3><p>Your day on one screen: classes, what's due and your must-dos. After 8 PM it shows tomorrow.</p></div>
-    <div class="card app-card"><span class="hi" data-k="orange"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M24 9a15 15 0 1 0 0 30a15 15 0 1 0 0-30zM24 13a11 11 0 1 1 0 22a11 11 0 1 1 0-22z" fill-rule="evenodd"/><path class="gb" d="M24 24V15A9 9 0 0 1 31.8 28.5Z" fill-rule="evenodd"/></svg></span><h3>Deadlines</h3><p>Every due date in one list. Brightspace dates come in on their own, and anything else takes one line.</p></div>
-    <div class="card app-card"><span class="hi" data-k="blue"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M10 10h28a3 3 0 0 1 3 3v24a3 3 0 0 1-3 3H10a3 3 0 0 1-3-3V13a3 3 0 0 1 3-3zM11 19v17h26V19z" fill-rule="evenodd"/><path class="gb" d="M14 22h10v5H14zM24 29h10v5H24z" fill-rule="evenodd"/></svg></span><h3>Schedule</h3><p>Your weekly classes, labs and PSOs, with what's on now and what's next.</p></div>
-    <div class="card app-card"><span class="hi" data-k="purple"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M24 7c-7 0-11 5-11 12v8l-4 6h30l-4-6v-8c0-7-4-12-11-12z" fill-rule="evenodd"/><path class="gb" d="M19.5 35.5a4.5 4.5 0 0 0 9 0z" fill-rule="evenodd"/></svg></span><h3>Reminders</h3><p>Nudges that come more often as something gets close and keep coming once it's late. They wait while you're in class.</p></div>
-    <div class="card app-card"><span class="hi" data-k="purple"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M13 7h3.5v34H13z" fill-rule="evenodd"/><path class="gb" d="M16.5 9H37l-5 7 5 7H16.5z" fill-rule="evenodd"/></svg></span><h3>Milestones</h3><p>Break a project, paper or exam into small dated steps between now and the due date.</p></div>
-    <div class="card app-card"><span class="hi" data-k="blue"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M5 12c6-2 12-1 17.5 2v25C17 36 11 35 5 37zM25.5 14c5.5-3 11.5-4 17.5-2v25c-6-2-12-1-17.5 2z" fill-rule="evenodd"/><path class="gb" d="M33 9h5v13l-2.5-2-2.5 2z" fill-rule="evenodd"/></svg></span><h3>Syllabus</h3><p>Paste or drop in a syllabus. It finds the due dates, days off and grading weights for you.</p></div>
-    <div class="card app-card"><span class="hi" data-k="ink"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M10 26h7v13h-7zM20.5 18h7v21h-7z" fill-rule="evenodd"/><path class="gb" d="M31 9h7v30h-7z" fill-rule="evenodd"/></svg></span><h3>Grades</h3><p>Type in scores as they come back. See your grade and what you need on the rest for an A, B or C.</p></div>
-    <div class="card app-card"><span class="hi" data-k="green"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M10 13h28a3 3 0 0 1 3 3v19a3 3 0 0 1-3 3H10a3 3 0 0 1-3-3V16a3 3 0 0 1 3-3z" fill-rule="evenodd"/><path class="gb" d="M29 21h12v9H29a4.5 4.5 0 0 1 0-9zM12 8h19l2 5H12z" fill-rule="evenodd"/></svg></span><h3>Wallet</h3><p>Log spending against a monthly allowance and see what's safe to spend each day. No bank login.</p></div>
-    <div class="card app-card"><span class="hi" data-k="purple"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M33.64 13.51A15 15 0 1 1 14.36 13.51L17.25 16.96A10.5 10.5 0 1 0 30.75 16.96Z" fill-rule="evenodd"/><path class="gb" d="M11.6 10.2L21.2 10.7L20 20.2Z" fill-rule="evenodd"/></svg></span><h3>Weekly Reset</h3><p>A five-minute Sunday check: what's due, what's behind, and three must-dos for the week.</p></div>
-    <div class="card app-card"><span class="hi" data-k="ink"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M6 9h36v26H6zM9.5 12.5v19h29v-19zM14.5 35h3.5l-3 7h-3.5zM30 35h3.5l3 7H33z" fill-rule="evenodd"/><path class="gb" d="M13 27l7-7 5 5 9-9 2.2 2.2L25 29.4l-5-5-4.8 4.8z" fill-rule="evenodd"/></svg></span><h3>Whiteboard</h3><p>Pen, highlighter, shapes and text on graph paper, with a board for each class.</p></div>
-    <div class="card app-card"><span class="hi" data-k="ink"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M12 6h17l9 9v27H12z" fill-rule="evenodd"/><path class="gb" d="M29 6v9h9zM17 23h16v3H17zM17 30h11v3H17z" fill-rule="evenodd"/></svg></span><h3>PDF</h3><p>Write on a PDF and save a filled-in copy to turn in on Gradescope or Brightspace.</p></div>
-    <div class="card app-card"><span class="hi" data-k="ink"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M8 13h22V8l10 8-10 8v-5H8z" fill-rule="evenodd"/><path class="gb" d="M40 29H18v-5L8 32l10 8v-5h22z" fill-rule="evenodd"/></svg></span><h3>Transfer</h3><p>Drop a file in on one PC and it shows up on your others a few seconds later.</p></div>
-    <div class="card app-card"><span class="hi" data-k="ink"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="M18 13l3 3-8 8 8 8-3 3L7 24zM30 13l-3 3 8 8-8 8 3 3 11-11z" fill-rule="evenodd"/><path class="gb" d="M26.5 9h4l-9 30h-4z" fill-rule="evenodd"/></svg></span><h3>Code</h3><p>Write and run Python with tables and charts, next to the assignment it's for.</p></div>
-  </div>
-</section>
-
-<section class="wrap section" id="yours" aria-labelledby="yours-h">
-  <h2 id="yours-h">Your stuff stays yours</h2>
-  <div class="trio">
-    <div class="card trust"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#121214" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19a4.5 4.5 0 0 0 0-9h-1.8A7 7 0 1 0 4 16.3"/><path d="M8 17l3 3 5-6"/></svg></span><h3>Synced to your account</h3><p>Sign in once and everything follows you to any PC you install GooseOS on.</p></div>
-    <div class="card trust"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#121214" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h.01M8.5 16.4a5 5 0 0 1 7 0M5 12.9a10 10 0 0 1 5.2-2.8M19 12.9a10 10 0 0 0-2-1.4M2 8.8a15 15 0 0 1 4.2-2.7M22 8.8A15 15 0 0 0 10.7 5M2 2l20 20"/></svg></span><h3>Works offline</h3><p>GooseOS keeps a copy of itself on your PC, so it opens and saves without internet and syncs when you're back.</p></div>
-    <div class="card trust"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#121214" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span><h3>Private by default</h3><p>Syllabus scans run on your PC, Wallet never asks for a bank login, and your files go to your own private storage.</p></div>
-  </div>
-</section>
-
-<section class="wrap section" id="specs" aria-label="What you need and what's new">
-  <div class="duo">
-    <div class="card list-card">
-      <span class="label">What you need</span>
-      <ul>
-        <li><b>Windows</b><span>Windows 10 or 11, 64-bit</span></li>
-        <li><b>Download</b><span>About 1 MB</span></li>
-        <li><b>No admin needed</b><span>It installs just for you</span></li>
-        <li><b>WebView2</b><span>Already on most PCs. The installer adds it if it's missing.</span></li>
-        <li><b>Internet</b><span>For signing in and syncing. Everything else works offline.</span></li>
-      </ul>
-    </div>
-    <div class="card list-card">
-      <span class="label">What's new<span class="ver">1.1</span></span>
-      <ul>
-        <li><b>Its own app</b><span>GooseOS now runs in its own Windows window instead of a browser tab.</span></li>
-        <li><b>A cleaner look</b><span>Every app was redesigned with flat cards and wide layouts that use your whole screen.</span></li>
-        <li><b>Class boards</b><span>Whiteboard opens the board for the class that's on right now.</span></li>
-        <li><b>Smarter reminders</b><span>Reminders wait while you're in class, and each one has a snooze button.</span></li>
-      </ul>
-    </div>
-  </div>
+  <p class="note" data-reveal>If Windows shows a warning, click <b>More info → Run anyway</b>. That goes away once the app is signed.</p>
+  <div class="specs" data-reveal><span>Windows 10 or 11</span><span>About 1 MB</span><span>No admin needed</span><span>Works offline</span><span>Syncs to your account</span></div>
 </section>
 
 <section class="wrap section" id="faq" aria-labelledby="faq-h">
-  <h2 id="faq-h">Questions</h2>
-  <div class="faq">
-    <div><h3>Do I have to download anything?</h3><p>Yes. GooseOS is a desktop app, so you install it once and open it from your Start menu or taskbar.</p></div>
+  <h2 id="faq-h" data-reveal>Questions</h2>
+  <div class="faq" data-reveal>
     <div><h3>Will I need to update it?</h3><p>Almost never. The app opens the live GooseOS, so you always have the newest version.</p></div>
-    <div><h3>Why does Windows warn me?</h3><p>The app is not signed yet, so Windows does not recognize it. Click More info, then Run anyway.</p></div>
+    <div><h3>Why does Windows warn me?</h3><p>The app isn't signed yet, so Windows doesn't recognize it. Click More info, then Run anyway.</p></div>
     <div><h3>Can I use it on more than one PC?</h3><p>Yes. Install it on each one and sign in with the same account. Everything stays in sync.</p></div>
     <div><h3>How do I uninstall it?</h3><p>Open Windows Settings, go to Apps, find GooseOS and click Uninstall. Your data stays in your account.</p></div>
     <div><h3>I'm on a Mac, Chromebook or phone.</h3><p>GooseOS is Windows-only for now. Open this page on a Windows PC to install it.</p></div>
+    <div><h3>Does it need internet?</h3><p>Only to sign in and sync. Everything else works offline and catches up when you're back.</p></div>
   </div>
 </section>
+
 <section class="wrap" aria-label="Download again">
-  <div class="card last">
+  <div class="card last" data-reveal>
     <h2>Get your semester in one place</h2>
-    <p>Free download for Windows. Takes about a minute.</p>
-    <a class="cta" href="https://github.com/fwr3d/gooseos/releases/latest/download/GooseOS-Setup.exe"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 2.6l5.6-.8v5.5H1zM7.4 1.7L15 .6v6.7H7.4zM1 8.1h5.6v5.5L1 12.8zM7.4 8.1H15v7.3l-7.6-1.1z" fill="currentColor"/></svg><span>Download for Windows</span></a>
+    <a class="cta" href="https://github.com/fwr3d/gooseos/releases/latest/download/GooseOS-Setup.exe"><svg aria-hidden="true"><use href="#win"/></svg><span>Download for Windows</span></a>
   </div>
 </section>
 </main>
@@ -409,16 +496,140 @@ footer{padding-top:96px;padding-bottom:48px}
 <footer class="wrap">
   <div class="foot">
     <a class="mark small" href="/" aria-label="GooseOS">Goose<svg aria-hidden="true"><use href="#goose"/></svg><span class="os">OS</span></a>
-    <nav><a href="#together">How it works</a><a href="#apps">Apps</a><a href="#faq">Questions</a></nav>
+    <nav><a href="#action">In action</a><a href="#apps">Apps</a><a href="#faq">Questions</a></nav>
   </div>
 </footer>
 
 <script>
-// GooseOS is Windows-only. On anything else, say so under the button.
 (function () {
+  var reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  document.documentElement.classList.add("js");
+
+  // Not on Windows: say so under the button.
   var ua = navigator.userAgent;
-  var windows = /Windows/i.test(ua) && !/Windows Phone/i.test(ua);
-  if (!windows) document.getElementById("meta").textContent = "GooseOS is a Windows app. Open this page on your PC to install it.";
+  if (!(/Windows/i.test(ua) && !/Windows Phone/i.test(ua))) document.getElementById("meta").textContent = "GooseOS is a Windows app. Open this page on your PC to install it.";
+
+  // App icons: the same drawings GooseOS uses.
+  var G = {
+    today: ["M11 31a13 13 0 0 1 26 0zM22.5 8h3v6h-3zM9.3 15.4l2.1-2.1 4.2 4.2-2.1 2.1zM36.6 13.3l2.1 2.1-4.2 4.2-2.1-2.1z", "M6 34h36v4H6z"],
+    deadlines: ["M24 9a15 15 0 1 0 0 30a15 15 0 1 0 0-30zM24 13a11 11 0 1 1 0 22a11 11 0 1 1 0-22z", "M24 24V15A9 9 0 0 1 31.8 28.5Z"],
+    milestones: ["M13 7h3.5v34H13z", "M16.5 9H37l-5 7 5 7H16.5z"],
+    schedule: ["M10 10h28a3 3 0 0 1 3 3v24a3 3 0 0 1-3 3H10a3 3 0 0 1-3-3V13a3 3 0 0 1 3-3zM11 19v17h26V19z", "M14 22h10v5H14zM24 29h10v5H24z"],
+    syllabus: ["M5 12c6-2 12-1 17.5 2v25C17 36 11 35 5 37zM25.5 14c5.5-3 11.5-4 17.5-2v25c-6-2-12-1-17.5 2z", "M33 9h5v13l-2.5-2-2.5 2z"],
+    reminders: ["M24 7c-7 0-11 5-11 12v8l-4 6h30l-4-6v-8c0-7-4-12-11-12z", "M19.5 35.5a4.5 4.5 0 0 0 9 0z"],
+    wallet: ["M10 13h28a3 3 0 0 1 3 3v19a3 3 0 0 1-3 3H10a3 3 0 0 1-3-3V16a3 3 0 0 1 3-3z", "M29 21h12v9H29a4.5 4.5 0 0 1 0-9zM12 8h19l2 5H12z"],
+    reset: ["M33.64 13.51A15 15 0 1 1 14.36 13.51L17.25 16.96A10.5 10.5 0 1 0 30.75 16.96Z", "M11.6 10.2L21.2 10.7L20 20.2Z"],
+    grades: ["M10 26h7v13h-7zM20.5 18h7v21h-7z", "M31 9h7v30h-7z"],
+    transfer: ["M8 13h22V8l10 8-10 8v-5H8z", "M40 29H18v-5L8 32l10 8v-5h22z"],
+    pdf: ["M12 6h17l9 9v27H12z", "M29 6v9h9zM17 23h16v3H17zM17 30h11v3H17z"],
+    code: ["M18 13l3 3-8 8 8 8-3 3L7 24zM30 13l-3 3 8 8-8 8 3 3 11-11z", "M26.5 9h4l-9 30h-4z"],
+    whiteboard: ["M6 9h36v26H6zM9.5 12.5v19h29v-19zM14.5 35h3.5l-3 7h-3.5zM30 35h3.5l3 7H33z", "M13 27l7-7 5 5 9-9 2.2 2.2L25 29.4l-5-5-4.8 4.8z"]
+  };
+  document.querySelectorAll("[data-icon]").forEach(function (el) {
+    var g = G[el.dataset.icon], ring = el.dataset.ring;
+    el.innerHTML = (ring ? '<svg class="ring" viewBox="0 0 108 108" aria-hidden="true"><circle class="track" cx="54" cy="54" r="51"/><circle class="fillc" cx="54" cy="54" r="51" stroke-dasharray="' + ring + ' 400" transform="rotate(-90 54 54)"/></svg>' : "")
+      + '<svg class="g" viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="' + g[0] + '" fill-rule="evenodd"/><path class="gb" d="' + g[1] + '" fill-rule="evenodd"/></svg>';
+  });
+
+  // Fade things in as they scroll into view.
+  var reveal = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add("in"); reveal.unobserve(e.target); } });
+  }, { rootMargin: "0px 0px -8% 0px", threshold: 0.12 });
+  document.querySelectorAll("[data-reveal]").forEach(function (el) { reveal.observe(el); });
+
+  // Demos: each one loops while it's on screen and pauses when it isn't.
+  function demo(el, steps, finish) {
+    var timers = [], running = false;
+    function clear() { timers.forEach(clearTimeout); timers = []; }
+    function play() {
+      clear(); var t = 0;
+      steps.forEach(function (s) { t += s[0]; timers.push(setTimeout(s[1], t)); });
+      timers.push(setTimeout(play, t + 2600));
+    }
+    if (reduced) { finish(); return; }
+    new IntersectionObserver(function (entries) {
+      var on = entries[0].isIntersecting;
+      if (on && !running) { running = true; play(); }
+      if (!on && running) { running = false; clear(); }
+    }, { threshold: 0.35 }).observe(el);
+  }
+  function $$(root, sel) { return Array.prototype.slice.call(root.querySelectorAll(sel)); }
+
+  // 1. Syllabus: scan line by line, highlight by type, file each find.
+  (function () {
+    var el = document.getElementById("d-syl"), lines = $$(el, ".ln"), scan = el.querySelector(".scan"), chips = $$(el, ".chip");
+    var kind = ["skip", "dl", "dl", "skip", "off", "gr", "dl", "dl"];
+    function chip(n) { chips.forEach(function (c, i) { c.classList.toggle("on", i === n); }); }
+    function reset() { lines.forEach(function (l) { l.className = "ln"; }); $$(el, ".item").forEach(function (i) { i.classList.remove("show"); }); scan.style.opacity = 0; chip(0); }
+    function mark(i) { return function () {
+      var l = lines[i]; scan.style.opacity = 1; scan.style.top = (l.offsetTop + l.offsetHeight / 2) + "px";
+      l.classList.add(kind[i]);
+      var item = el.querySelector('.item[data-i="' + i + '"]'); if (item) item.classList.add("show");
+    }; }
+    var steps = [[600, reset], [700, function () { chip(1); }]];
+    lines.forEach(function (_, i) { steps.push([520, mark(i)]); });
+    steps.push([500, function () { scan.style.opacity = 0; chip(2); }]);
+    demo(el, steps, function () { lines.forEach(function (l, i) { l.classList.add(kind[i]); }); $$(el, ".item").forEach(function (i) { i.classList.add("show"); }); chip(2); });
+  })();
+
+  // 2. Reminders: dots get closer together near the due time; switch how pushy.
+  (function () {
+    var el = document.getElementById("d-rem"), track = el.querySelector(".track"), toast = el.querySelector(".toast"), segs = $$(el, ".seg span");
+    var MODES = {
+      chill: [18, 46, 66, 75, 90],
+      normal: [12, 30, 44, 55, 63, 69, 75, 81, 88, 95],
+      relentless: [6, 16, 25, 33, 40, 46, 51, 56, 60, 64, 67, 70, 73, 75, 77, 80, 83, 86, 89, 92, 95, 98]
+    };
+    function show(mode) { return function () {
+      segs.forEach(function (s) { s.classList.toggle("on", s.dataset.m === mode); });
+      $$(track, ".dot").forEach(function (d) { d.remove(); });
+      MODES[mode].forEach(function (x, i) {
+        var d = document.createElement("span"); d.className = "dot" + (x > 75 ? " late" : ""); d.style.left = x + "%"; track.appendChild(d);
+        setTimeout(function () { d.classList.add("show"); }, reduced ? 0 : 40 * i);
+      });
+    }; }
+    var steps = [
+      [300, show("chill")], [1800, show("normal")],
+      [900, function () { toast.classList.add("show"); }], [2200, function () { toast.classList.remove("show"); }],
+      [400, show("relentless")], [2600, function () {}]
+    ];
+    demo(el, steps, function () { show("normal")(); toast.classList.add("show"); });
+  })();
+
+  // 3. Whiteboard: class chip, then the notes draw themselves.
+  (function () {
+    var el = document.getElementById("d-wb"), chip = el.querySelector(".wb-chip"), paths = $$(el, ".draw"), texts = $$(el, "text"), tools = $$(el, ".wb-tools span");
+    paths.forEach(function (p) { var n = p.getTotalLength(); p.style.strokeDasharray = n; p.style.strokeDashoffset = n; p.dataset.n = n; });
+    function tool(t) { tools.forEach(function (s) { s.classList.toggle("on", s.dataset.tool === t); }); }
+    function reset() { chip.classList.remove("show"); tool(""); texts.forEach(function (t) { t.classList.remove("show"); }); paths.forEach(function (p) { p.style.transition = "none"; p.style.strokeDashoffset = p.dataset.n; p.getBoundingClientRect(); p.style.transition = ""; }); }
+    function draw(i, t) { return function () { paths[i].style.setProperty("--t", t + "s"); paths[i].style.strokeDashoffset = 0; }; }
+    function text(i) { return function () { texts[i].classList.add("show"); }; }
+    var steps = [
+      [300, reset], [500, function () { chip.classList.add("show"); }],
+      [900, function () { tool("text"); }], [300, text(0)],
+      [700, function () { tool("hl"); }], [300, draw(0, .6)],
+      [900, function () { tool("pen"); }], [200, draw(1, .9)], [1000, draw(2, 1.4)],
+      [1500, function () { tool("shape"); }], [200, draw(4, .5)], [600, function () { tool("text"); }], [200, text(1)],
+      [900, function () { tool("pen"); }], [200, draw(3, 1)], [1100, function () { tool("text"); }], [200, text(2)], [600, function () { tool(""); }]
+    ];
+    demo(el, steps, function () { chip.classList.add("show"); texts.forEach(function (t) { t.classList.add("show"); }); paths.forEach(function (p) { p.style.strokeDashoffset = 0; }); });
+  })();
+
+  // 4. Wallet: dues come in, safe-to-spend drops to what's really safe.
+  (function () {
+    var el = document.getElementById("d-wal"), day = el.querySelector("#wal-day"), week = el.querySelector("#wal-week"), fill = el.querySelector("#wal-fill"), held = el.querySelector("#wal-held"), row = el.querySelector(".wal-row"), tag = el.querySelector(".wal-held");
+    function count(node, from, to, ms) {
+      var start = performance.now();
+      (function tick(now) { var k = Math.min(1, (now - start) / ms); k = 1 - Math.pow(1 - k, 3); node.textContent = "$" + Math.round(from + (to - from) * k); if (k < 1) requestAnimationFrame(tick); })(start);
+    }
+    function reset() { row.classList.remove("show"); tag.classList.remove("show"); day.textContent = "$23"; week.textContent = "$104"; fill.style.width = "70%"; held.style.left = "70%"; held.style.width = "0"; }
+    var steps = [
+      [300, reset], [1200, function () { row.classList.add("show"); }],
+      [900, function () { tag.classList.add("show"); fill.style.width = "30%"; held.style.left = "30%"; held.style.width = "40%"; count(day, 23, 15, 900); count(week, 104, 44, 900); }],
+      [3200, function () {}]
+    ];
+    demo(el, steps, function () { row.classList.add("show"); tag.classList.add("show"); day.textContent = "$15"; week.textContent = "$44"; fill.style.width = "30%"; held.style.left = "30%"; held.style.width = "40%"; });
+  })();
 })();
 </script>
 </body>
