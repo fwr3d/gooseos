@@ -9,6 +9,7 @@
 //
 //   openPrompts(root, { m, step, docs, att, toast, save(doc) → id, onSaved(id) })
 import { svg } from "../../icons.js";
+import * as store from "../../store.js";
 import { parseQuestions, copyText } from "./workspace.js";
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -172,7 +173,14 @@ const titleFor = (p, c) => `${p.label}: ${c.step ? c.topic : c.m.title}`.slice(0
 // claude.ai can open a new chat with the prompt already typed in; very long prompts are just copied
 export const claudeUrl = text => text.length > 6000 ? "https://claude.ai/new" : `https://claude.ai/new?q=${encodeURIComponent(text)}`;
 
-/* ---------- the sheet ---------- */
+/* ---------- the sheet ----------
+   Pick a prompt, "Make it in Claude" opens a chat with it typed in and asks for a file
+   (gooseos-….md). Drop that file on the sheet and it's saved here. The Prompts app sees the
+   same run (app "prompts", "r-…") while it waits, so it can be dropped there too. */
+const fileFor = (p, c) => `gooseos-${slugOf(c.step ? c.topic : c.m.title) || "plan"}-${slugOf(p.label) || "doc"}.md`;
+const slugOf = s => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 28).replace(/-$/, "");
+const runKey = () => "r-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const baseName = n => String(n || "").toLowerCase().replace(/\s*\(\d+\)(?=\.[a-z0-9]+$)/, "").trim();
 export function openPrompts(root, { m, step, docs, att, toast, save, onSaved }) {
   const c = promptContext(m, step, docs, att), home = homeGroup(c);
   const groups = [...GROUPS.filter(g => g.id === home), ...GROUPS.filter(g => g.id === "any" && home !== "any"), ...GROUPS.filter(g => g.id !== home && g.id !== "any")];
@@ -184,49 +192,84 @@ export function openPrompts(root, { m, step, docs, att, toast, save, onSaved }) 
   const close = () => { back.remove(); removeEventListener("keydown", onKey); };
   back.addEventListener("click", e => { if (e.target === back) close(); });
   addEventListener("keydown", onKey);
+  let cur = null, run = null;
 
+  const tileOf = out => `<span class="pr-file${out === "questions" ? " q" : ""}">MD</span>`;
   const row = p => {
     const why = p.needs ? p.needs(c) : "";
-    return `<button class="pr-row" data-p="${p.id}" ${why ? "disabled" : ""}><span class="pr-ic ${p.out}">${svg(p.out === "questions" ? "circleHelp" : p.out === "guide" ? "notebook" : "fileText")}</span>
+    return `<button class="pr-row" data-p="${p.id}" ${why ? "disabled" : ""}>${tileOf(p.out)}
       <span class="grow"><b>${esc(p.label)}</b><span>${esc(why || p.desc)}</span></span><span class="pr-out">${esc(OUT[p.out])}</span></button>`;
   };
+  const knows = [c.course, `due ${c.when}`, c.exam && c.topics.length && !c.step ? `${c.topics.length} topics` : "", c.shaky.length ? `${c.shaky.length} Shaky` : "", c.files.length ? `${c.files.length} file${c.files.length === 1 ? "" : "s"}` : ""].filter(Boolean);
   function drawList() {
+    cur = null;
     sheet.innerHTML = `<div class="pr-h"><h2>Prompts for Claude</h2><button class="icon-btn" data-x aria-label="Close">${svg("x")}</button></div>
-      <p class="note pr-lede">Each one already fills in ${esc(c.step ? `${c.topic} (${c.m.title})` : c.m.title)}${c.course ? ` for ${esc(c.course)}` : ""}, when it's due${c.exam && c.topics.length && !c.step ? `, its ${c.topics.length} topics` : ""}${c.shaky.length ? `, your ${c.shaky.length} shaky question${c.shaky.length === 1 ? "" : "s"}` : ""}${c.files.length ? ` and your ${c.files.length} file${c.files.length === 1 ? "" : "s"}` : ""}. Send it to Claude, then paste the answer back here and it's saved to this ${c.step ? "step" : "milestone"}.</p>
+      <div class="pr-knows"><span>Fills in</span><b>${esc(c.step ? c.topic : c.m.title)}</b>${knows.map(k => `<i>${esc(k)}</i>`).join("")}</div>
       ${groups.map((g, i) => i === 0 || g.id === "any"
-        ? `<section class="pr-g"><h5>${esc(g.label)}</h5>${g.prompts.map(row).join("")}</section>`
-        : `<details class="pr-g"><summary>${esc(g.label)}</summary>${g.prompts.map(row).join("")}</details>`).join("")}`;
+        ? `<section class="pr-g"><h5>${esc(g.label)}</h5><div class="pr-list">${g.prompts.map(row).join("")}</div></section>`
+        : `<details class="pr-g"><summary>${esc(g.label)}<span>${g.prompts.length}</span></summary><div class="pr-list">${g.prompts.map(row).join("")}</div></details>`).join("")}
+      <a class="pr-all" href="#prompts">${svg("sparkles")}All prompts and your own in the Prompts app</a>`;
   }
   function drawOne(p) {
-    const text = buildPrompt(p, c), blanks = (text.match(/\[[^\]]+\]/g) || []).length;
+    cur = p; run = null;
+    const file = fileFor(p, c), text = buildPrompt(p, c, { file }), blanks = (text.match(/\[[^\]]+\]/g) || []).length;
     sheet.innerHTML = `<div class="pr-h"><button class="icon-btn" data-back aria-label="All prompts">${svg("chevronLeft")}</button><h2>${esc(p.label)}</h2><button class="icon-btn" data-x aria-label="Close">${svg("x")}</button></div>
-      <div class="pr-step"><span class="pr-n">1</span><span>Send this to Claude${blanks ? `. Fill in the part${blanks === 1 ? "" : "s"} in [brackets] there` : ""}${p.mat && c.files.length ? ", and attach the files it names" : ""}.</span></div>
+      <span class="pr-hint">For ${esc(c.step ? `${c.topic} · ${c.m.title}` : c.m.title)}${blanks ? `. Fill in the part${blanks === 1 ? "" : "s"} in [brackets] in Claude` : ""}${p.mat && c.files.length ? `, and attach ${esc(andList(c.files))}` : ""}.</span>
       <textarea class="field pr-text" aria-label="Prompt" spellcheck="false">${esc(text)}</textarea>
-      <div class="pr-acts"><a class="pill-btn" data-claude href="${esc(claudeUrl(text))}" target="_blank" rel="noopener">${svg("sparkles")}Open in Claude</a><button class="pill-btn secondary" data-copy>${svg("copy")}Copy</button></div>
-      <div class="pr-step"><span class="pr-n">2</span><span>Paste Claude's answer. It's saved as ${p.out === "questions" ? "practice questions" : `a ${OUT[p.out].toLowerCase()}`}${p.out === "questions" ? " you can practice with" : ""}.</span></div>
-      <label>Title<input class="field" data-title value="${esc(titleFor(p, c))}"></label>
-      <textarea class="field pr-ans" placeholder="Paste the answer here" aria-label="Claude's answer"></textarea>
-      <span class="ap-err" data-err></span>
-      <div class="acts"><span></span><button class="pill-btn" data-save>Save ${esc(OUT[p.out].toLowerCase())}</button></div>`;
-    const ta = sheet.querySelector(".pr-text"), link = sheet.querySelector("[data-claude]");
-    ta.addEventListener("input", () => { link.href = claudeUrl(ta.value); });
-    link.addEventListener("click", async () => { await copyText(ta.value); if (toast) toast(ta.value.length > 6000 ? "Prompt copied. Paste it into the new chat." : "Opened in Claude. It's copied too."); });
-    sheet.querySelector("[data-copy]").onclick = async () => { const ok = await copyText(ta.value); if (toast) toast(ok ? "Prompt copied" : "Couldn't copy. Select the text instead."); };
-    sheet.querySelector("[data-save]").onclick = async () => {
-      const body = sheet.querySelector(".pr-ans").value.trim(), err = sheet.querySelector("[data-err]");
-      if (!body) { err.textContent = "Paste Claude's answer first."; sheet.querySelector(".pr-ans").focus(); return; }
-      if (p.out === "questions" && !parseQuestions(body).length) { err.textContent = "No numbered questions found. Save it anyway as a note, or ask Claude to number them."; p = { ...p, out: "note" }; sheet.querySelector("[data-save]").textContent = "Save as a note"; return; }
-      const id = await save({ kind: p.out, title: sheet.querySelector("[data-title]").value.trim() || titleFor(p, c), body });
-      close();
-      if (toast) toast(`${OUT[p.out]} saved`);
-      if (onSaved) onSaved(id);
-    };
+      <div class="pr-acts"><button class="pill-btn secondary" data-copy>${svg("copy")}Copy</button><button class="pill-btn" data-go>${svg("sparkles")}Make it in Claude</button></div>
+      <button class="pr-drop" data-pick><span class="pr-file${p.out === "questions" ? " q" : ""}">MD</span><span class="grow"><b>Drop ${esc(file)} here</b><span>Claude makes it, you drop it here, it's saved as ${esc(p.out === "questions" ? "practice questions" : `a ${OUT[p.out].toLowerCase()}`)}</span></span>${svg("fileUp")}</button>
+      <details class="pr-paste"><summary>Claude answered in the chat instead?</summary>
+        <textarea class="field pr-ans" placeholder="Paste the answer here" aria-label="Claude's answer"></textarea>
+        <div class="pr-acts"><span class="ap-err" data-err></span><button class="pill-btn" data-save>Save ${esc(OUT[p.out].toLowerCase())}</button></div></details>`;
   }
-  sheet.addEventListener("click", e => {
+  async function keep(body, name = "") {
+    let p = cur, out = p.out;
+    if (!body.trim()) { toast && toast("That's empty."); return; }
+    if (out === "questions" && !parseQuestions(body).length) out = "note";
+    const id = await save({ kind: out, title: titleFor(p, c), body: body.trim() });
+    const file = fileFor(p, c);
+    try {
+      const rows = await store.list("prompts");
+      const r = run || rows.map(x => ({ id: x.id, ...x.data })).find(x => x.status === "waiting" && baseName(x.file) === baseName(name || file));
+      if (r) { const { id: rid, ...rest } = r; await store.put("prompts", rid, { ...rest, status: "back", back: Date.now(), out, docId: id }); }
+    } catch (e) { /* the doc is saved; the run list is extra */ }
+    close();
+    if (toast) toast(out !== p.out ? "Saved as a note (no numbered questions found)" : `${OUT[out]} saved`);
+    if (onSaved) onSaved(id);
+  }
+  const takeFile = async f => {
+    if (!f) return;
+    if (!/\.(md|markdown|txt)$/i.test(f.name) && !/^text\//.test(f.type || "")) { toast && toast("That isn't a text file. Add it with File on the workspace instead."); return; }
+    await keep(await f.text(), f.name);
+  };
+  sheet.addEventListener("click", async e => {
     if (e.target.closest("[data-x]")) { close(); return; }
     if (e.target.closest("[data-back]")) { drawList(); return; }
     const b = e.target.closest("[data-p]");
-    if (b) drawOne(GROUPS.flatMap(g => g.prompts).find(p => p.id === b.dataset.p));
+    if (b) { drawOne(GROUPS.flatMap(g => g.prompts).find(p => p.id === b.dataset.p)); return; }
+    const ta = sheet.querySelector(".pr-text");
+    if (e.target.closest("[data-copy]")) { const ok = await copyText(ta.value); if (toast) toast(ok ? "Prompt copied" : "Couldn't copy. Select the text instead."); return; }
+    if (e.target.closest("[data-go]")) {
+      window.open(claudeUrl(ta.value), "_blank", "noopener");
+      await copyText(ta.value);
+      const file = fileFor(cur, c);
+      run = { id: runKey(), label: cur.label, mid: c.m.id, ...(c.step ? { sid: c.step.id } : {}), out: cur.out, file, status: "waiting", created: Date.now() };
+      try { const { id, ...data } = run; await store.put("prompts", id, data); } catch (err) { /* still works without the run */ }
+      if (toast) toast(ta.value.length > 6000 ? "Prompt copied. Paste it into the new chat." : "Opened in Claude. Drop the file here when it's made.");
+      return;
+    }
+    if (e.target.closest("[data-pick]")) {
+      const inp = document.createElement("input"); inp.type = "file"; inp.accept = ".md,.markdown,.txt,text/*";
+      inp.onchange = () => takeFile(inp.files[0]); inp.click(); return;
+    }
+    if (e.target.closest("[data-save]")) {
+      const body = sheet.querySelector(".pr-ans").value;
+      if (!body.trim()) { sheet.querySelector("[data-err]").textContent = "Paste Claude's answer first."; return; }
+      await keep(body);
+    }
   });
+  sheet.addEventListener("dragover", e => { if (cur && [...(e.dataTransfer?.types || [])].includes("Files")) { e.preventDefault(); sheet.classList.add("dragging"); } });
+  sheet.addEventListener("dragleave", e => { if (!sheet.contains(e.relatedTarget)) sheet.classList.remove("dragging"); });
+  sheet.addEventListener("drop", e => { if (!cur) return; e.preventDefault(); e.stopPropagation(); sheet.classList.remove("dragging"); takeFile(e.dataTransfer.files[0]); });
   drawList();
 }
