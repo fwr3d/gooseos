@@ -1,7 +1,7 @@
 // Keeps GooseOS's files on the device so it opens without internet.
 // Change VERSION whenever you publish an update (2.7 -> 2.8, and so on);
 // installed copies then show "An update is ready" and reload into the new version.
-const VERSION = "7.2";
+const VERSION = "7.4";
 const SHELL = `shell-${VERSION}`;
 const FONTS = "fonts";
 // Python for the Code app. Keep this in step with the version in js/apps/code/py-worker.js.
@@ -30,6 +30,10 @@ const FILES = [
   "js/notes-panel.js",
   "js/notes-panel.css",
   "js/viewer.js",
+  "js/md.js",
+  "js/md-edit.js",
+  "js/md-edit.css",
+  "js/plot.js",
   "js/apps/transfer/transfer.js",
   "js/apps/transfer/transfer.css",
   "js/apps/pdf/pdf.js",
@@ -84,7 +88,7 @@ const FILES = [
   "icons/apple-touch-icon.png",
 ];
 // Optional files: cached if present, skipped if not.
-const OPTIONAL = ["js/vendor/supabase.js", "js/vendor/pdfjs/pdf.min.mjs", "js/vendor/pdfjs/pdf.worker.min.mjs"];
+const OPTIONAL = ["js/vendor/supabase.js", "js/vendor/pdfjs/pdf.min.mjs", "js/vendor/pdfjs/pdf.worker.min.mjs", "js/vendor/katex/katex.mjs"];
 
 const isLocal = ["localhost", "127.0.0.1"].includes(self.location.hostname);
 

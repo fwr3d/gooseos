@@ -4,6 +4,7 @@
 //   "d-…": { owner: "milestones:<mid>" or "milestones:<mid>:<step id>", title, kind ("note" | "guide" | "questions"), body (markdown), created, updated }
 // Owners use the same format as files, so a doc follows its step the way a file does.
 import * as store from "../../store.js";
+import { mountEditor } from "../../md-edit.js";
 
 const APP = "docs";
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -87,7 +88,7 @@ export function studyPrompt(m, step, kind) {
     lines.push(exam ? `Make me a short study guide on ${topic}: the key ideas, the definitions I need, and one worked example for each.`
       : `Help me with this step: ${topic}. Explain what a good result looks like, the steps to get there, and common mistakes.`);
   }
-  lines.push("Use markdown: # headings, - bullets, **bold** for key terms. Keep it tight.");
+  lines.push("Use markdown: # headings, - bullets, **bold** for key terms. Keep it tight.", "Write any math in LaTeX: $x^2$ inline, $$ ... $$ on its own line. For a worked example, use a ```steps block with one numbered step per line.");
   return lines.join("\n");
 }
 export async function copyText(text) {
@@ -101,30 +102,8 @@ export async function copyText(text) {
 }
 
 /* ---------- markdown ---------- */
-// Escape first, then add a few tags back: headings, bullets, numbered lists, **bold**, `code`, code fences, paragraphs.
-const inline = s => s.replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<i>$2</i>");
-export function renderMd(src) {
-  const lines = esc(src).replace(/\r/g, "").split("\n");
-  let out = "", list = null, para = [], fence = null;
-  const flushPara = () => { if (para.length) { out += `<p>${inline(para.join(" "))}</p>`; para = []; } };
-  const flushList = () => { if (list) { out += `</${list}>`; list = null; } };
-  for (const line of lines) {
-    if (fence !== null) {
-      if (/^\s*```/.test(line)) { out += `<pre><code>${fence.join("\n")}</code></pre>`; fence = null; } else fence.push(line);
-      continue;
-    }
-    if (/^\s*```/.test(line)) { flushPara(); flushList(); fence = []; continue; }
-    let mm;
-    if ((mm = line.match(/^\s*(#{1,4})\s+(.*)$/))) { flushPara(); flushList(); const n = Math.min(4, mm[1].length + 2); out += `<h${n}>${inline(mm[2])}</h${n}>`; continue; }
-    if ((mm = line.match(/^\s*[-*+]\s+(.*)$/))) { flushPara(); if (list !== "ul") { flushList(); out += "<ul>"; list = "ul"; } out += `<li>${inline(mm[1])}</li>`; continue; }
-    if ((mm = line.match(/^\s*\d+[.)]\s+(.*)$/))) { flushPara(); if (list !== "ol") { flushList(); out += "<ol>"; list = "ol"; } out += `<li>${inline(mm[1])}</li>`; continue; }
-    if (!line.trim()) { flushPara(); flushList(); continue; }
-    flushList(); para.push(line.trim());
-  }
-  if (fence !== null) out += `<pre><code>${fence.join("\n")}</code></pre>`;
-  flushPara(); flushList();
-  return out;
-}
+// Drawn by js/md.js (math, tables, callouts, checklists, graphs).
+export { renderMd } from "../../md.js";
 
 /* ---------- editor sheet ---------- */
 /** Open the doc editor over `root`. `doc` is an existing doc or { owner, kind }. */
@@ -136,7 +115,7 @@ export function openDocEditor(root, doc, { onSave, onDelete, toast, prompt } = {
     <label>Title<input class="field" id="ws-t" placeholder="${kind === "guide" ? "Study guide: recursion" : "What this is"}" value="${esc(doc.title || "")}"></label>
     <div class="ms-tpl-l"><span>Kind</span><div class="ms-tpls" id="ws-kinds">${Object.entries(KINDS).map(([k, l]) => `<button type="button" data-k="${k}" aria-pressed="${k === kind}">${l}</button>`).join("")}</div></div>
     ${prompt ? `<p class="note ws-ed-prompt" id="ws-pr" ${kind === "note" ? "hidden" : ""}>Need one? <button type="button" class="link-btn" id="ws-prc">Copy a prompt for ${kind === "questions" ? "practice questions" : "a study guide"}</button>, paste it into your AI, then paste the answer below.</p>` : ""}
-    <label>Text<textarea class="field ws-body" id="ws-b" placeholder="Type, or paste what your AI gave you. # headings, - bullets and **bold** work.">${esc(doc.body || "")}</textarea></label>
+    <div class="ws-body-l"><span>Text</span><div id="ws-b"></div></div>
     <span class="ap-err" id="ws-err"></span>
     <div class="acts">${doc.id ? `<button type="button" class="pill-btn secondary" id="ws-del" style="color:var(--bad)">Delete</button>` : "<span></span>"}
       <span style="display:flex;gap:8px"><button type="button" class="pill-btn secondary" id="ws-cancel">Cancel</button><button class="pill-btn" type="submit">Save</button></span></div>
@@ -144,6 +123,9 @@ export function openDocEditor(root, doc, { onSave, onDelete, toast, prompt } = {
   root.appendChild(back);
   const f = back.querySelector("form"), $ = s => f.querySelector(s);
   const close = () => back.remove();
+  // the text is edited block by block, drawn as it will look (js/md-edit.js)
+  const ed = mountEditor($("#ws-b"), doc.body || "", { placeholder: "Type, paste what your AI gave you, or press / for a formula, graph or table." });
+  f.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.closest("#ws-b")) e.stopPropagation(); });
   back.addEventListener("click", e => { if (e.target === back) close(); });
   $("#ws-cancel").onclick = close;
   $("#ws-kinds").addEventListener("click", e => {
@@ -163,13 +145,13 @@ export function openDocEditor(root, doc, { onSave, onDelete, toast, prompt } = {
   });
   f.onsubmit = async e => {
     e.preventDefault();
-    const body = $("#ws-b").value, firstLine = body.trim().split("\n")[0].replace(/^#+\s*/, "").slice(0, 60);
+    const body = ed.value(), firstLine = body.trim().split("\n")[0].replace(/^#+\s*/, "").slice(0, 60);
     const title = $("#ws-t").value.trim() || firstLine;
-    if (!title && !body.trim()) { $("#ws-err").textContent = "Write something first."; $("#ws-b").focus(); return; }
+    if (!title && !body.trim()) { $("#ws-err").textContent = "Write something first."; ed.focus(); return; }
     const id = await saveDoc({ ...doc, title: title || KINDS[kind], kind, body });
     close();
     if (toast) toast(doc.id ? "Saved" : `${KINDS[kind]} added`);
     if (onSave) onSave(id);
   };
-  setTimeout(() => (doc.id ? $("#ws-b") : $("#ws-t")).focus(), 50);
+  setTimeout(() => (doc.id ? ed.focus() : $("#ws-t").focus()), 50);
 }

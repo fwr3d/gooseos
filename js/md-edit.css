@@ -1,0 +1,55 @@
+/* Block editor for docs (js/md-edit.js) */
+.me{display:flex;flex-direction:column;gap:6px;text-transform:none;letter-spacing:0;font-weight:400}
+.me .me-doc.ws-md{font-size:15px;line-height:1.6;color:var(--ink);max-height:none;overflow:visible}
+.me .ws-md h2{font-size:1.35em;margin:.3em 0 .2em}
+.me .ws-md h3{font-size:1.15em;font-weight:600;margin:.3em 0 .2em}
+.me .ws-md h4{font-size:1em;font-weight:600}
+.me .ws-md p{margin:.25em 0}
+.me-b{position:relative;margin:0 -10px;padding:4px 10px;border-radius:10px;cursor:text;min-height:30px}
+.me-b:hover{background:var(--surface-2)}
+.me-b > :first-child:not(.me-edit),.me-b > .me-edit + *{margin-top:0}
+.me-b > :last-child{margin-bottom:0}
+.me-b.on{background:none;padding:0 0 0 0;margin:0}
+.me-b.me-sel{background:var(--accent-soft)}
+.me-ph{color:var(--faint)}
+.me-b.empty{display:none}
+.me-edit{position:absolute;top:4px;right:4px;z-index:1;height:24px;padding:0 9px;border-radius:99px;border:1px solid var(--line);background:var(--panel);color:var(--muted);font:500 11.5px/1 var(--f-ui);cursor:pointer;opacity:0;transition:opacity .12s}
+.me-b:hover .me-edit,.me-edit:focus-visible{opacity:1}
+@media (pointer:coarse){.me-edit{opacity:.8}}
+.me-b [data-tex]{cursor:pointer;border-radius:6px}
+.me-b .md-m:hover{background:var(--accent-soft);box-shadow:0 0 0 3px var(--accent-soft)}
+.me-b .md-eq:hover{outline:2px solid var(--accent-soft)}
+.me-ta{display:block;width:100%;box-sizing:border-box;resize:none;overflow:hidden;min-height:44px;padding:9px 11px;border:1px solid var(--accent);border-radius:10px;background:var(--panel);color:var(--ink);font:14px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;outline:none}
+.me-add{align-self:stretch;text-align:left;border:1px dashed var(--line);background:none;border-radius:10px;padding:9px 11px;color:var(--faint);font:inherit;font-size:14px;cursor:text}
+.me-add:hover{color:var(--muted);border-color:var(--muted)}
+.me-cheat{margin:2px 0 0;font-size:12px;line-height:1.7;color:var(--faint)}
+.me-cheat b{font-weight:500;color:var(--muted)}
+.me-cheat code,.me-cheat kbd{font:11.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;padding:1px 5px;border-radius:5px;background:var(--surface-2);color:var(--muted)}
+
+/* / menu */
+.me-menu{position:absolute;left:0;top:calc(100% + 4px);z-index:5;width:min(300px,100%);max-height:300px;overflow:auto;padding:5px;border:1px solid var(--line);border-radius:14px;background:var(--panel);box-shadow:0 10px 30px rgba(0,0,0,.12);display:flex;flex-direction:column}
+.me-menu button{display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:7px 10px;border:0;border-radius:9px;background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.me-menu button b{font-size:14px;font-weight:500}
+.me-menu button span{font-size:12px;color:var(--muted)}
+.me-menu button.on,.me-menu button:hover{background:var(--surface-2)}
+
+/* formula editor */
+.me-math{margin:6px 0 10px;padding:12px;border:1px solid var(--line);border-radius:16px;background:var(--panel);display:flex;flex-direction:column;gap:10px;font-size:14px}
+.me-math-tabs{display:flex;gap:4px;flex-wrap:wrap}
+.me-math-tabs button{height:28px;padding:0 12px;border-radius:99px;border:1px solid var(--line);background:none;color:var(--muted);font:500 12.5px/1 var(--f-ui);cursor:pointer}
+.me-math-tabs button[aria-selected="true"]{background:var(--ink);border-color:var(--ink);color:var(--panel)}
+.me-math-keys{display:grid;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));gap:4px;max-height:none}
+.me-math-keys button{min-height:40px;padding:4px;border-radius:9px;border:1px solid var(--line);background:var(--surface-2);color:var(--ink);cursor:pointer;display:grid;place-items:center;overflow:hidden}
+.me-math-keys button:hover{border-color:var(--muted)}
+.me-math-keys button .md-m{white-space:nowrap}
+.me-math-keys[data-tab="Matrix"]{grid-template-columns:repeat(auto-fill,minmax(76px,1fr))}
+.me-math-field{min-height:64px;display:grid;align-items:center;padding:6px 10px;border:1px solid var(--accent);border-radius:12px;background:var(--page,var(--panel))}
+.me-math-field math-field{display:block;width:100%;font-size:24px;border:0;outline:none;background:transparent;color:var(--ink);--caret-color:var(--accent);--selection-background-color:var(--accent-soft);--contains-highlight-background-color:transparent}
+.me-math-field math-field::part(menu-toggle){display:none}
+.me-math-prev{text-align:center}
+.me-math-wait{color:var(--faint);font-size:13px}
+.me-math-src{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:500;letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}
+.me-math-src input{flex:1;min-width:0;height:32px;padding:0 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface-2);color:var(--muted);font:13px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;text-transform:none;letter-spacing:0}
+.me-math-acts{display:flex;align-items:center;gap:8px}
+.me-math-acts > span{flex:1}
+.me-math-acts .me-del{border:0;background:none;color:var(--bad);font:500 13px var(--f-ui);cursor:pointer;padding:0 4px}

@@ -22,6 +22,7 @@ import * as sync from "../../sync.js";
 import { openViewer, viewFile } from "../../viewer.js";
 import { loadTemplates, openCreator, stepsFromPlan } from "./templates.js";
 import { listDocs, saveDoc, removeDoc, moveDocs, copyText, renderMd, openDocEditor, KINDS } from "./workspace.js";
+import { wireChecks } from "../../md.js";
 import { classNotesInto } from "../schedule/class.js";
 import { kit, appBar, linked as linkedCard, label as kLabel } from "../kit.js";
 import { appIcon } from "../../icons.js";
@@ -422,7 +423,11 @@ function openReader(doc, { onEdit, onPractice }) {
       { label: "Edit", icon: "pencilLine", run: ({ close }) => { close(); onEdit(); } },
       { label: "Open in Code", icon: "code", run: ({ close }) => { close(); location.hash = `code/doc:${encodeURIComponent(doc.id)}`; } },
     ],
-    render(body) { body.innerHTML = `<article class="fv-doc ws-md">${renderMd(doc.body) || `<p class="ws-muted">Nothing written yet.</p>`}</article>`; },
+    render(body) {
+      body.innerHTML = `<article class="fv-doc ws-md">${renderMd(doc.body, { checks: true }) || `<p class="ws-muted">Nothing written yet.</p>`}</article>`;
+      // ticking a checklist box saves the doc right away
+      wireChecks(body, () => doc.body, async text => { doc.body = text; await saveDoc(doc); });
+    },
   });
 }
 /** Practice a questions doc; the list redraws with the new marks when you close it.

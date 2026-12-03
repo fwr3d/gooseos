@@ -143,10 +143,13 @@ export function homeGroup(c) {
 }
 
 /* ---------- putting a prompt together ---------- */
+// docs draw LaTeX, tables, callouts, steps and plot graphs (js/md.js), so ask for them
+const LATEX = "Write any math in LaTeX: $x^2$ inline, $$ ... $$ on its own line.";
+const RICH = LATEX + ' Use tables where they help, and "> [!tip]" or "> [!warning]" lines for callouts. For a worked example, use a ```steps block with one numbered step per line. To show a function, use a ```plot block with lines like "y = a*x^2", "a = 1 from -3 to 3" (a slider) and "tangent at 1".';
 const FORMAT = {
-  guide: "Format it in markdown: # headings, - bullets, numbered steps, **bold** for key terms.",
-  note: "Format it in markdown: # headings, - bullets, **bold** for anything important.",
-  questions: 'Number every question (1. 2. 3.). After the last question, put a heading "## Answers" and answer each one with the same number, with a one-line reason.',
+  guide: "Format it in markdown: # headings, - bullets, **bold** for key terms. " + RICH,
+  note: "Format it in markdown: # headings, - bullets, **bold** for anything important. " + LATEX,
+  questions: 'Number every question (1. 2. 3.). After the last question, put a heading "## Answers" and answer each one with the same number, with a one-line reason. ' + LATEX,
 };
 /** The full text of prompt p for context c. With file, Claude is asked for a file by that name (the Prompts app files it when it comes back). */
 export function buildPrompt(p, c, { file = "" } = {}) {

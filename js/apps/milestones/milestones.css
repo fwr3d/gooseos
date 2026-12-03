@@ -178,7 +178,10 @@ button.ms-card:hover{background:var(--accent-soft)}
 .ws-md pre code{background:none;padding:0}
 
 /* doc editor */
-.ws-ed{width:min(620px,100%)}
+.ws-ed{width:min(820px,100%)}
+.ws-body-l{display:flex;flex-direction:column;gap:5px}
+.ws-body-l > span{font-size:12px;font-weight:500;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
+.ws-body-l > .me{min-height:200px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
 .ws-ed textarea.ws-body{min-height:240px;font-family:inherit;font-size:14.5px;line-height:1.5}
 @media (max-width:480px){.ws-prev{padding-left:12px}}
 .ms-step.done .ap-check{background:transparent;border-color:var(--line-strong);color:var(--muted)}
