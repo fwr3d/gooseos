@@ -181,7 +181,7 @@
   .rs .rs-wiz{grid-template-columns:260px minmax(0,1fr)}
   .rs .rs-wiz .rs-ctx{grid-column:1 / -1;display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));align-items:start}
   .rs .rs-intro-w{grid-template-columns:minmax(0,1fr) 340px}
-  .rs .rs-intro-w .rs-ctx{grid-column:auto;display:flex}
+  .rs .rs-intro-w .rs-ctx{grid-column:auto;display:flex;align-items:stretch}
   .rs .rs-done{grid-template-columns:400px minmax(0,1fr)}
 }
 @media (max-width:899px){
