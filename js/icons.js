@@ -85,8 +85,8 @@ export const ICONS = {
   zoomOut: `<circle cx="11" cy="11" r="8" /><line x1="21" x2="16.65" y1="21" y2="16.65" /><line x1="8" x2="14" y1="11" y2="11" />`,
 };
 
-/** Inline style for an app tile: solid color, white icon. tint is warm | red | blue | green | violet | teal | pink | navy | gray. */
-export const tile = tint => `background:var(--tint-${tint || "gray"}-solid);color:#fff;--tc:var(--tint-${tint || "gray"}-solid)`;
+/** Inline style for a small icon circle (.tile-ic): a Halo circle with a dark icon; --tc is the tint's data color. */
+export const tile = tint => `--tc:var(--tint-${tint || "gray"}-solid)`;
 // Every icon carries both sets: the doodle one and the Normal line one. CSS shows the set picked in
 // Settings (html[data-iconset]), so switching changes every open screen at once, no redraw needed.
 const LINE_ATTRS = 'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"';
@@ -124,15 +124,17 @@ export const GLYPHS = {
 export const KIND = { today: "blue", deadlines: "orange", milestones: "purple", schedule: "blue", syllabus: "blue", reminders: "purple", wallet: "green", reset: "purple", grades: "ink", transfer: "ink", pdf: "ink", code: "ink", whiteboard: "ink", settings: "ink" };
 const RING = 2 * Math.PI * 51;
 /** The round home icon. ring: 0..1 progress (or null for none), urgent: switch to the Cutout look. */
-export function appIcon(id, { ring = null, urgent = false } = {}) {
+export function appIcon(id, { ring = null, urgent = false, size = "" } = {}) {
   const g = GLYPHS[id] || GLYPHS.settings, k = KIND[id] || "ink";
   const hasRing = !urgent && typeof ring === "number" && isFinite(ring);
   const p = hasRing ? Math.max(0, Math.min(1, ring)) : 0;
-  return `<span class="hi${hasRing ? " has-ring" : ""}" data-k="${k}" data-s="${urgent ? "cutout" : "halo"}">`
+  return `<span class="hi${size ? " " + size : ""}${hasRing ? " has-ring" : ""}" data-k="${k}" data-s="${urgent ? "cutout" : "halo"}">`
     + `<svg class="hg" viewBox="0 0 48 48" aria-hidden="true"><path class="ga" d="${g.a}" fill-rule="evenodd"/><path class="gb" d="${g.b}" fill-rule="evenodd"/></svg>`
     + (hasRing ? `<svg class="hr" viewBox="0 0 108 108" aria-hidden="true"><circle cx="54" cy="54" r="51"/>${p > 0 ? `<circle class="hp" cx="54" cy="54" r="51" stroke-dasharray="${(p * RING).toFixed(1)} 400" transform="rotate(-90 54 54)"/>` : ""}</svg>` : "")
     + `</span>`;
 }
+/** A small Halo app icon for rows and links inside the apps (put it in a .tile-ic). */
+export const appTile = (id, opts = {}) => appIcon(id, { ...opts, size: "sm" });
 
 import { HAND } from "./hand-icons.js";
 import { HAND_UI } from "./hand-ui.js";
