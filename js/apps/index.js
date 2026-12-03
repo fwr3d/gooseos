@@ -24,6 +24,7 @@ import grades from "./grades/grades.js";
 import transfer from "./transfer/transfer.js";
 import pdf from "./pdf/pdf.js";
 import code from "./code/code.js";
+import prompts from "./prompts/prompts.js";
 
 export default [
   today,
@@ -39,4 +40,5 @@ export default [
   transfer,
   pdf,
   code,
+  prompts,
 ];

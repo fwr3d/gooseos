@@ -48,7 +48,7 @@ export function promptContext(m, step, docs = [], att = []) {
 /* ---------- the prompts ----------
    Each: { id, label, out, desc, mat (uses your class materials), needs(c) → reason it can't run yet, body(c) → lines } */
 const scope = c => c.step ? c.topic : c.exam && c.topics.length ? c.topics.join("; ") : c.topic;
-const GROUPS = [
+export const GROUPS = [
   { id: "exam", label: "Test or quiz", prompts: [
     { id: "guide", label: "Study guide", out: "guide", mat: true, desc: "Key ideas in order, every definition and formula, one worked example each",
       body: c => [`Make me a study guide on ${scope(c)}.`, "Go through the key ideas in the order I should learn them. For each one: the definition or formula, what it means in plain words, one short worked example, and the mistake students usually make with it."] },
@@ -135,7 +135,7 @@ const GROUPS = [
 const GUESS = [["exam", /\b(exam|midterm|final|quiz|test)\b/i], ["paper", /\b(paper|essay|report|writing|reflection)\b/i], ["presentation", /\b(presentation|slides|pitch|speech)\b/i],
   ["application", /\b(intern|internship|job|application|interview|resume)\b/i], ["project", /\b(project|lab|assignment|homework|hw|program)\b/i]];
 /** The group that fits this milestone best. */
-function homeGroup(c) {
+export function homeGroup(c) {
   if (GROUPS.some(g => g.id === c.kind)) return c.kind;
   const hit = GUESS.find(([, re]) => re.test(c.m.title)); return hit ? hit[0] : "any";
 }
@@ -146,8 +146,8 @@ const FORMAT = {
   note: "Format it in markdown: # headings, - bullets, **bold** for anything important.",
   questions: 'Number every question (1. 2. 3.). After the last question, put a heading "## Answers" and answer each one with the same number, with a one-line reason.',
 };
-/** The full text of prompt p for context c. */
-export function buildPrompt(p, c) {
+/** The full text of prompt p for context c. With file, Claude is asked for a file by that name (the Prompts app files it when it comes back). */
+export function buildPrompt(p, c, { file = "" } = {}) {
   const intro = c.exam ? `I'm a college student studying for ${c.what}, which is ${c.when}.` : `I'm a college student working on ${c.what}, due ${c.when}.`;
   const lines = [intro];
   if (c.step && !["shaky", "plan"].includes(p.id)) lines.push(`Right now I'm on this step: ${c.step.title}.`);
@@ -157,7 +157,9 @@ export function buildPrompt(p, c) {
   else if (p.mat) lines.push("If I attach slides, notes or the assignment, base your answer on them and match how my class does things.");
   lines.push("", ...p.body(c), "", FORMAT[p.out]);
   lines.push(`No tables.${c.math ? " Write math as plain text (x^2, sqrt(x), (a+b)/c, f(g(x))), not LaTeX." : ""}${c.code && p.out !== "questions" ? " Put code in ``` blocks." : ""}`);
-  lines.push("Reply with only the document itself, no intro or sign-off, so I can save it straight into my notes.");
+  lines.push(file
+    ? `Give it to me as a downloadable markdown file named ${file}. Put only the document itself in the file, no intro or sign-off.`
+    : "Reply with only the document itself, no intro or sign-off, so I can save it straight into my notes.");
   return lines.join("\n").replace(/\n{3,}/g, "\n\n");
 }
 /** The default prompt for a doc kind (the doc editor's "Copy a prompt" link). */
@@ -168,7 +170,7 @@ export function defaultPrompt(c, kind) {
 }
 const titleFor = (p, c) => `${p.label}: ${c.step ? c.topic : c.m.title}`.slice(0, 80);
 // claude.ai can open a new chat with the prompt already typed in; very long prompts are just copied
-const claudeUrl = text => text.length > 6000 ? "https://claude.ai/new" : `https://claude.ai/new?q=${encodeURIComponent(text)}`;
+export const claudeUrl = text => text.length > 6000 ? "https://claude.ai/new" : `https://claude.ai/new?q=${encodeURIComponent(text)}`;
 
 /* ---------- the sheet ---------- */
 export function openPrompts(root, { m, step, docs, att, toast, save, onSaved }) {

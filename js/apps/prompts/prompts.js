@@ -1,0 +1,345 @@
+// Prompts: good prompts for Claude that already know what you're working on, and a place for
+// the files Claude makes to come back. Pick a milestone, pick a prompt, "Make it in Claude"
+// opens a new chat with the prompt typed in. The prompt asks Claude for a file with a set name
+// (gooseos-….md); drop that file anywhere on this app and it's filed on the milestone's
+// workspace as a study guide, practice questions or a note. Nothing to copy and paste back.
+//   Working on: your open milestones, the best prompts for the one you pick, and what's
+//               waiting on Claude or just came back
+//   Library:    every built-in prompt (the same ones Milestones uses), by kind of work
+//   Yours:      prompts you write yourself, with blanks GooseOS fills in ({topic}, {class}…)
+//
+// Saved items (app "prompts"):
+//   "u-…": a prompt of yours { name, text, out ("guide" | "questions" | "note"), uses, created, updated }
+//   "r-…": a run, one prompt sent to Claude { label, mid, sid?, out, file (the name Claude was
+//          asked to use), status ("waiting" | "back"), docId?, created, back? }
+// What comes back is saved where Milestones keeps docs (app "docs", see milestones/workspace.js),
+// or as a file on the milestone when it isn't text.
+import * as store from "../../store.js";
+import * as files from "../../files.js";
+import { svg } from "../../icons.js";
+import { kit, appBar, label } from "../kit.js";
+import { loadMilestones } from "../milestones/milestones.js";
+import { listDocs, saveDoc, parseQuestions, copyText } from "../milestones/workspace.js";
+import { GROUPS, OUT, homeGroup, promptContext, buildPrompt, claudeUrl } from "../milestones/prompts.js";
+
+const APP = "prompts", D = 864e5;
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const slug = s => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 28).replace(/-$/, "");
+const md = t => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+function dueText(t, now = Date.now()) {
+  if (!t) return "no date";
+  const days = Math.ceil((t - now) / D);
+  if (t < now) return "late";
+  return days <= 0 ? "today" : days === 1 ? "tomorrow" : days < 7 ? new Date(t).toLocaleDateString(undefined, { weekday: "short" }) : md(t);
+}
+function ago(t) { const s = Math.max(0, (Date.now() - t) / 1000); return s < 60 ? "just now" : s < 3600 ? `${Math.floor(s / 60)}m ago` : s < 86400 ? `${Math.floor(s / 3600)}h ago` : `${Math.floor(s / 86400)}d ago`; }
+const EXT = { guide: "MD", questions: "MD", note: "MD" };
+const ownerOf = r => `milestones:${r.mid}${r.sid ? `:${r.sid}` : ""}`;
+
+/* ---------- your prompts: blanks GooseOS fills in ---------- */
+export const BLANKS = [
+  ["topic", "the topic", c => c.topic],
+  ["class", "class", c => c.course || "my class"],
+  ["what", "what it is", c => c.what],
+  ["due", "when it's due", c => c.when],
+  ["topics", "all its topics", c => c.topics.join("; ") || c.topic],
+  ["steps", "steps left", c => c.open.length ? "\n" + c.open.map(x => `- ${x}`).join("\n") + "\n" : "(no steps left)"],
+  ["shaky", "Shaky questions", c => c.shaky.length ? "\n" + c.shaky.map(x => `- ${x}`).join("\n") + "\n" : "(none marked shaky yet)"],
+  ["files", "attached files", c => c.files.length ? c.files.join(", ") : "(no files attached)"],
+];
+const fillBlanks = (text, c) => String(text || "").replace(/\{(\w+)\}/g, (all, k) => { const b = BLANKS.find(x => x[0] === k); return b ? b[2](c) : all; });
+/** A prompt of yours, shaped like a built-in one so buildPrompt adds the same intro and format rules. */
+const asPrompt = u => ({ id: u.id, label: u.name || "Untitled prompt", out: u.out || "note", desc: "Yours", mine: true, mat: /\{files\}/.test(u.text || ""), body: c => [fillBlanks(u.text, c)] });
+
+/* ---------- data ---------- */
+async function rows() { return (await store.list(APP)).filter(r => r.data).map(r => ({ id: r.id, ...r.data })); }
+export async function loadRuns() { return (await rows()).filter(r => r.id.startsWith("r-")).sort((a, b) => (b.back || b.created) - (a.back || a.created)); }
+export async function loadMine() { return (await rows()).filter(r => r.id.startsWith("u-")).sort((a, b) => (b.uses || 0) - (a.uses || 0) || (b.updated || 0) - (a.updated || 0)); }
+const saveRow = ({ id, ...data }) => store.put(APP, id, data);
+
+/** The line under the home icon: what's waiting on Claude, or what just came back. */
+export async function status(now = Date.now()) {
+  const runs = await loadRuns().catch(() => []);
+  const waiting = runs.filter(r => r.status === "waiting").length;
+  const fresh = runs.filter(r => r.status === "back" && now - r.back < 3 * D).length;
+  return { waiting, fresh, data: waiting ? `${waiting} waiting on Claude` : fresh ? `${fresh} new from Claude` : "Make a file" };
+}
+
+/* ---------- state ---------- */
+let root = null, ctx0 = null, tab = "work", sel = null, editing = null;
+let ms = [], runs = [], mine = [], docsByM = new Map(), attByM = new Map();
+const $ = s => root.querySelector(s);
+const active = () => ms.filter(m => !m.deadlineDone && m.steps.some(s => !s.done)).sort((a, b) => (a.due || Infinity) - (b.due || Infinity));
+const current = () => ms.find(m => m.id === sel) || active()[0] || null;
+async function ctxFor(m) {
+  if (!docsByM.has(m.id)) docsByM.set(m.id, await listDocs(`milestones:${m.id}`).catch(() => []));
+  if (!attByM.has(m.id)) attByM.set(m.id, await files.list({ owner: `milestones:${m.id}` }).catch(() => []));
+  return promptContext(m, null, docsByM.get(m.id), attByM.get(m.id));
+}
+async function load() {
+  [ms, runs, mine] = await Promise.all([loadMilestones().catch(() => []), loadRuns(), loadMine()]);
+  docsByM.clear(); attByM.clear();
+  if (sel && !ms.some(m => m.id === sel)) sel = null;
+}
+
+/* ---------- drawing ---------- */
+const tile = (ext, out = "") => `<span class="pa-file${out ? " " + out : ""}">${esc(ext)}</span>`;
+const promptRow = (p, c, big = false) => {
+  const why = p.needs ? p.needs(c) : "";
+  return `<button class="pa-p${big ? " big" : ""}" data-p="${esc(p.id)}" ${why ? "disabled" : ""}>${tile(EXT[p.out], p.out)}
+    <span class="grow"><b>${esc(p.label)}</b><span>${esc(why || (p.mine ? `${OUT[p.out]} · yours` : p.desc))}</span></span>
+    <span class="pa-out">${esc(OUT[p.out])}</span></button>`;
+};
+function msRow(m) {
+  const on = current() && current().id === m.id, left = m.steps.filter(s => !s.done).length;
+  const waiting = runs.filter(r => r.mid === m.id && r.status === "waiting").length;
+  return `<button class="pa-m${on ? " on" : ""}" data-m="${esc(m.id)}" aria-pressed="${on}">
+    <span class="grow"><b>${esc(m.title)}</b><span>${esc([m.course, `${left} step${left === 1 ? "" : "s"} left`].filter(Boolean).join(" · "))}</span></span>
+    <span class="pa-when${m.due && m.due < Date.now() ? " late" : ""}">${esc(waiting ? `${waiting} waiting` : dueText(m.due))}</span></button>`;
+}
+function runRow(r) {
+  const m = ms.find(x => x.id === r.mid);
+  const where = m ? m.title : "a deleted milestone";
+  if (r.status === "waiting") return `<div class="pa-run" data-run="${esc(r.id)}">${tile("MD", r.out)}
+    <span class="grow"><b class="mono">${esc(r.file)}</b><span>${esc(r.label)} · ${esc(where)} · asked ${esc(ago(r.created))}</span></span>
+    <button class="ak-ghost sm" data-add="${esc(r.id)}">${svg("fileUp")}Add file</button>
+    <button class="ak-circle sm" data-paste="${esc(r.id)}" aria-label="Paste the answer instead">${svg("copy")}</button>
+    <button class="ak-circle sm" data-drop="${esc(r.id)}" aria-label="Stop waiting">${svg("x")}</button></div>`;
+  return `<button class="pa-run back" data-open="${esc(r.mid)}">${tile("MD", r.out)}
+    <span class="grow"><b class="mono">${esc(r.file)}</b><span>${esc(OUT[r.out] || "Note")} · ${esc(where)}</span></span>
+    <span class="pa-when">${esc(ago(r.back))}</span></button>`;
+}
+function emptyMs() {
+  return `<div class="ak-card pa-empty"><b>Nothing to work on yet</b><span class="ap-hint">Prompts fill themselves in from a plan in Milestones: the class, the due date, the topics, what you marked Shaky and the files you attached.</span>
+    <a class="pill-btn" href="#milestones/new">${svg("plus")}Make a plan</a></div>`;
+}
+function drawTabs() {
+  const waiting = runs.filter(r => r.status === "waiting").length;
+  $("#pa-status").hidden = !waiting;
+  $("#pa-status").textContent = waiting ? `${waiting} waiting on Claude` : "";
+  for (const b of root.querySelectorAll("[data-tab]")) b.setAttribute("aria-pressed", String(b.dataset.tab === tab));
+}
+
+async function drawWork() {
+  const list = active(), m = current();
+  if (!m) { $("#pa-main").innerHTML = emptyMs() + inbox(); return; }
+  const c = await ctxFor(m), home = homeGroup(c);
+  const g = GROUPS.find(x => x.id === home) || GROUPS[0];
+  const ready = g.prompts.filter(p => !(p.needs && p.needs(c)));
+  const best = (c.shaky.length ? [g.prompts.find(p => p.id === "shaky"), ...ready] : ready).filter(Boolean).filter((p, i, a) => a.indexOf(p) === i).slice(0, 3);
+  const rest = [...g.prompts.filter(p => !best.includes(p)), ...(home === "any" ? [] : GROUPS.find(x => x.id === "any").prompts)];
+  const knows = [m.course, `due ${c.when}`, c.topics.length ? `${c.topics.length} topics` : "", c.shaky.length ? `${c.shaky.length} Shaky` : "", c.files.length ? `${c.files.length} file${c.files.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");
+  $("#pa-main").innerHTML = `<div class="pa-cols">
+    <section class="pa-side">${label("Working on", String(list.length))}<div class="pa-ms">${list.map(msRow).join("")}</div>
+      <a class="pa-more" href="#milestones/new">${svg("plus")}New plan in Milestones</a></section>
+    <section class="pa-mid">
+      <div class="ak-card"><div class="pa-head"><div class="grow"><h2>${esc(m.title)}</h2><span class="ap-hint">Prompts fill in: ${esc(knows)}</span></div>
+        <a class="ak-ghost" href="#milestones/${encodeURIComponent(m.id)}">${svg("milestone")}Open</a></div>
+        ${label(`Best next for ${m.title}`)}<div class="pa-best">${best.map(p => promptRow(p, c, true)).join("")}</div></div>
+      ${mine.length ? `<div class="ak-card">${label("Your prompts", String(mine.length))}<div class="pa-list">${mine.slice(0, 4).map(u => promptRow(asPrompt(u), c)).join("")}</div></div>` : ""}
+      <div class="ak-card">${label(`Also for ${m.title}`, String(rest.length))}<div class="pa-list">${rest.map(p => promptRow(p, c)).join("")}</div></div>
+    </section>
+    <section class="pa-right">${inbox()}</section></div>`;
+}
+function inbox() {
+  const waiting = runs.filter(r => r.status === "waiting"), back = runs.filter(r => r.status === "back").slice(0, 6);
+  return `<div class="ak-card pa-inbox">${label("Waiting on Claude", waiting.length ? String(waiting.length) : "")}
+    ${waiting.length ? `<div class="pa-list">${waiting.map(runRow).join("")}</div>` : `<span class="ap-hint">When you make something in Claude it shows here until the file comes back.</span>`}
+    <div class="pa-drop" id="pa-drop">${svg("fileUp")}<span><b>Drop the file Claude made</b><span>gooseos- files go to the right plan by themselves</span></span></div>
+    ${back.length ? `${label("Back from Claude")}<div class="pa-list">${back.map(runRow).join("")}</div>` : ""}</div>`;
+}
+function targetPicker() {
+  const list = active(), m = current();
+  if (!m) return "";
+  return `<label class="pa-target">Fills in<select class="field" id="pa-target">${list.map(x => `<option value="${esc(x.id)}"${x.id === m.id ? " selected" : ""}>${esc(x.title)}${x.course ? ` · ${esc(x.course)}` : ""}</option>`).join("")}</select></label>`;
+}
+async function drawLibrary() {
+  const m = current();
+  if (!m) { $("#pa-main").innerHTML = emptyMs(); return; }
+  const c = await ctxFor(m), all = GROUPS.reduce((n, g) => n + g.prompts.length, 0);
+  $("#pa-main").innerHTML = `<div class="pa-libtop">${targetPicker()}<span class="ap-hint">${all} prompts · ${mine.length} yours</span></div>
+    <div class="pa-shelves">${GROUPS.map(g => `<div class="ak-card">${label(g.label, String(g.prompts.length))}<div class="pa-list">${g.prompts.map(p => promptRow(p, c)).join("")}</div></div>`).join("")}
+    ${mine.length ? `<div class="ak-card">${label("Yours", String(mine.length))}<div class="pa-list">${mine.map(u => promptRow(asPrompt(u), c)).join("")}</div></div>` : ""}</div>`;
+}
+async function drawYours() {
+  const m = current(), c = m ? await ctxFor(m) : null;
+  const u = editing ? mine.find(x => x.id === editing) || editing === "new" && { id: "new", name: "", text: "", out: "guide" } : null;
+  const list = `<section class="pa-side">${label("Your prompts", String(mine.length))}<div class="pa-ms">${mine.map(x => `<button class="pa-m${u && u.id === x.id ? " on" : ""}" data-edit="${esc(x.id)}">
+      <span class="grow"><b>${esc(x.name || "Untitled prompt")}</b><span>${esc(OUT[x.out] || "Note")}</span></span><span class="pa-when">${x.uses ? `${x.uses}×` : "new"}</span></button>`).join("")}</div>
+    <button class="ak-ghost" data-new>${svg("plus")}New prompt</button></section>`;
+  if (!u) {
+    $("#pa-main").innerHTML = `<div class="pa-cols two">${list}<section class="pa-mid"><div class="ak-card pa-empty"><b>Write your own</b>
+      <span class="ap-hint">Write a prompt once and GooseOS fills in the blanks every time: the topic, the class, what you marked Shaky, your steps left. It shows up next to the built-in ones.</span>
+      <button class="pill-btn" data-new>${svg("plus")}New prompt</button></div></section></div>`;
+    return;
+  }
+  $("#pa-main").innerHTML = `<div class="pa-cols">${list}
+    <section class="pa-mid"><div class="ak-card pa-editor">
+      <label>Name<input class="field" id="pa-name" value="${esc(u.name)}" placeholder="Explain it like my TA"></label>
+      <div class="pa-lab">Claude makes</div>
+      <div class="ak-tabs" id="pa-outs">${Object.entries(OUT).map(([k, v]) => `<button data-out="${k}" aria-pressed="${u.out === k}">${esc(v)}</button>`).join("")}</div>
+      <label>The prompt<textarea class="field pa-text" id="pa-text" placeholder="Explain {topic} the way my TA in {class} would…">${esc(u.text)}</textarea></label>
+      <div class="pa-lab">Add what GooseOS knows</div>
+      <div class="pa-blanks">${BLANKS.map(([k, n]) => `<button class="pa-blank" data-blank="${k}">${svg("plus")}${esc(n)}</button>`).join("")}</div>
+      <div class="pa-foot"><span class="ap-hint">The intro, the file name and the format rules are added for you.</span><span class="ap-spacer"></span>
+        ${u.id !== "new" ? `<button class="pill-btn danger" data-del>Delete</button>` : ""}<button class="pill-btn" data-save>Save</button></div>
+    </div></section>
+    <section class="pa-right"><div class="ak-card">${label("Try it on")}${m ? `${targetPicker()}<pre class="pa-pre" id="pa-preview"></pre>` : `<span class="ap-hint">Make a plan in Milestones to see it filled in.</span>`}</div></section></div>`;
+  const preview = () => {
+    const pre = $("#pa-preview"); if (!pre || !c) return;
+    const out = (root.querySelector("#pa-outs [aria-pressed=true]") || {}).dataset?.out || "note";
+    pre.textContent = buildPrompt(asPrompt({ id: "x", name: $("#pa-name").value, text: $("#pa-text").value, out }), c, { file: fileName(m, $("#pa-name").value || "prompt") });
+  };
+  $("#pa-text").addEventListener("input", preview); $("#pa-name").addEventListener("input", preview);
+  root.querySelector("#pa-outs").addEventListener("click", e => { const b = e.target.closest("[data-out]"); if (!b) return; for (const x of root.querySelectorAll("#pa-outs button")) x.setAttribute("aria-pressed", String(x === b)); preview(); });
+  preview();
+}
+async function draw() {
+  if (!root) return;
+  drawTabs();
+  if (tab === "work") await drawWork();
+  else if (tab === "lib") await drawLibrary();
+  else await drawYours();
+}
+
+/* ---------- making it in Claude ---------- */
+const fileName = (m, label) => `gooseos-${slug(m.title) || "plan"}-${slug(label) || "doc"}.md`;
+function findPrompt(id) { return GROUPS.flatMap(g => g.prompts).find(p => p.id === id) || (mine.find(u => u.id === id) && asPrompt(mine.find(u => u.id === id))); }
+async function openPrompt(p) {
+  const m = current(); if (!m || !p) return;
+  const c = await ctxFor(m), file = fileName(m, p.label), text = buildPrompt(p, c, { file });
+  const blanks = (text.match(/\[[^\]]+\]/g) || []).length;
+  const back = document.createElement("div"); back.className = "ap-back";
+  back.innerHTML = `<div class="ap-sheet pa-sheet" role="dialog" aria-modal="true" aria-label="${esc(p.label)}">
+    <div class="pa-sh"><h2>${esc(p.label)}</h2><button class="icon-btn" data-x aria-label="Close">${svg("x")}</button></div>
+    <span class="ap-hint">For ${esc(m.title)}${m.course ? ` · ${esc(m.course)}` : ""}${blanks ? `. Fill in the part${blanks === 1 ? "" : "s"} in [brackets] in Claude` : ""}${p.mat && c.files.length ? `, and attach ${esc(c.files.join(", "))}` : ""}.</span>
+    <textarea class="field pa-text" aria-label="Prompt" spellcheck="false">${esc(text)}</textarea>
+    <div class="pa-lands">${tile("MD", p.out)}<span class="grow"><b class="mono">${esc(file)}</b><span>Comes back as ${esc(OUT[p.out].toLowerCase())} on ${esc(m.title)}</span></span></div>
+    <div class="pa-acts"><button class="pill-btn secondary" data-copy>${svg("copy")}Copy</button><button class="pill-btn" data-go>${svg("sparkles")}Make it in Claude</button></div></div>`;
+  root.appendChild(back);
+  const ta = back.querySelector("textarea");
+  const close = () => { back.remove(); removeEventListener("keydown", onKey); };
+  const onKey = e => { if (e.key === "Escape") close(); };
+  addEventListener("keydown", onKey);
+  back.addEventListener("click", async e => {
+    if (e.target === back || e.target.closest("[data-x]")) { close(); return; }
+    if (e.target.closest("[data-copy]")) { const ok = await copyText(ta.value); ctx0.toast(ok ? "Prompt copied" : "Couldn't copy. Select the text instead."); return; }
+    if (e.target.closest("[data-go]")) {
+      window.open(claudeUrl(ta.value), "_blank", "noopener");
+      await copyText(ta.value);
+      const prev = runs.find(r => r.status === "waiting" && r.file === file);
+      await saveRow({ id: prev ? prev.id : "r-" + uid(), label: p.label, mid: m.id, out: p.out, file, status: "waiting", created: Date.now() });
+      const u = p.mine && mine.find(x => x.id === p.id);
+      if (u) await saveRow({ ...u, uses: (u.uses || 0) + 1 });
+      close();
+      ctx0.toast(ta.value.length > 6000 ? "Prompt copied. Paste it into the new chat." : "Opened in Claude. Drop the file here when it's made.");
+      tab = "work"; await load(); draw();
+    }
+  });
+}
+
+/* ---------- files coming back ---------- */
+const baseName = n => String(n || "").toLowerCase().replace(/\s*\(\d+\)(?=\.[a-z0-9]+$)/, "").trim();
+const isText = f => /^text\//.test(f.type || "") || /\.(md|markdown|txt|csv)$/i.test(f.name || "");
+const titleFrom = (r, name) => r ? `${r.label}: ${(ms.find(m => m.id === r.mid) || {}).title || ""}`.replace(/: $/, "").slice(0, 80) : String(name).replace(/\.[a-z0-9]+$/i, "").replace(/^gooseos-/, "").replace(/-/g, " ");
+/** File what came back: onto the run it answers (by name, or the one given), else onto the milestone you're looking at. */
+async function takeBack(file, run = null) {
+  if (!run) run = runs.find(r => r.status === "waiting" && baseName(r.file) === baseName(file.name)) || null;
+  const m = run ? ms.find(x => x.id === run.mid) : current();
+  if (!m) { ctx0.toast("Make a plan in Milestones first, so the file has somewhere to go."); return; }
+  const owner = run ? ownerOf(run) : `milestones:${m.id}`;
+  let docId = null, out = run ? run.out : "note";
+  if (isText(file)) {
+    const body = (await file.text()).trim();
+    if (!body) { ctx0.toast("That file is empty."); return; }
+    if (out === "questions" && !parseQuestions(body).length) out = "note";
+    docId = await saveDoc({ owner, kind: out, title: titleFrom(run, file.name), body });
+  } else {
+    if (file.size > files.MAX_BYTES) { ctx0.toast("That file is over 50 MB."); return; }
+    await files.add(file, { scope: "milestone", owner });
+  }
+  if (run) await saveRow({ ...run, status: "back", back: Date.now(), out, docId, file: run.file });
+  else await saveRow({ id: "r-" + uid(), label: titleFrom(null, file.name), mid: m.id, out, file: file.name, status: "back", created: Date.now(), back: Date.now(), docId });
+  ctx0.toast(`Saved on ${m.title}${run && out !== run.out ? " as a note (no numbered questions found)" : ""}`);
+  await load(); draw();
+}
+function pickFile(run) {
+  const inp = document.createElement("input"); inp.type = "file"; inp.accept = ".md,.markdown,.txt,.csv,.pdf,text/*";
+  inp.onchange = () => { if (inp.files[0]) takeBack(inp.files[0], run); };
+  inp.click();
+}
+function pasteInstead(run) {
+  const back = document.createElement("div"); back.className = "ap-back";
+  back.innerHTML = `<div class="ap-sheet pa-sheet" role="dialog" aria-modal="true" aria-label="Paste the answer">
+    <div class="pa-sh"><h2>Paste the answer</h2><button class="icon-btn" data-x aria-label="Close">${svg("x")}</button></div>
+    <span class="ap-hint">If Claude answered in the chat instead of making ${esc(run.file)}, paste it here.</span>
+    <textarea class="field pa-text" placeholder="Paste Claude's answer"></textarea>
+    <div class="pa-acts"><button class="pill-btn" data-ok>Save</button></div></div>`;
+  root.appendChild(back);
+  const close = () => back.remove();
+  back.addEventListener("click", async e => {
+    if (e.target === back || e.target.closest("[data-x]")) { close(); return; }
+    if (e.target.closest("[data-ok]")) {
+      const t = back.querySelector("textarea").value.trim(); if (!t) return;
+      close(); await takeBack(new File([t], run.file, { type: "text/markdown" }), run);
+    }
+  });
+  back.querySelector("textarea").focus();
+}
+
+/* ---------- the app ---------- */
+async function mount(el, ctx) {
+  ctx0 = ctx; root = el;
+  const link = document.createElement("link"); link.rel = "stylesheet"; link.href = new URL("./prompts.css", import.meta.url).href;
+  document.head.appendChild(link);
+  kit(el); el.classList.add("pa");
+  el.innerHTML = `${appBar({ id: APP, name: "Prompts", statusId: "pa-status" })}
+    <div class="ap-scroll"><div class="ap-body">
+      <div class="ak-tabs pa-tabs"><button data-tab="work">Working on</button><button data-tab="lib">Library</button><button data-tab="yours">Yours</button></div>
+      <div id="pa-main"></div></div></div>`;
+  el.addEventListener("click", async e => {
+    const t = e.target.closest("[data-tab]"); if (t) { tab = t.dataset.tab; draw(); return; }
+    const mb = e.target.closest("[data-m]"); if (mb) { sel = mb.dataset.m; draw(); return; }
+    const pb = e.target.closest("[data-p]"); if (pb) { openPrompt(findPrompt(pb.dataset.p)); return; }
+    const ab = e.target.closest("[data-add]"); if (ab) { pickFile(runs.find(r => r.id === ab.dataset.add)); return; }
+    const pa = e.target.closest("[data-paste]"); if (pa) { pasteInstead(runs.find(r => r.id === pa.dataset.paste)); return; }
+    const db = e.target.closest("[data-drop]"); if (db) { await store.remove(APP, db.dataset.drop); await load(); draw(); return; }
+    const ob = e.target.closest("[data-open]"); if (ob) { location.hash = `milestones/${encodeURIComponent(ob.dataset.open)}`; return; }
+    if (e.target.closest("#pa-drop")) { pickFile(null); return; }
+    if (e.target.closest("[data-new]")) { editing = "new"; draw(); return; }
+    const eb = e.target.closest("[data-edit]"); if (eb) { editing = eb.dataset.edit; draw(); return; }
+    const bl = e.target.closest("[data-blank]");
+    if (bl) {
+      const ta = $("#pa-text"), ins = `{${bl.dataset.blank}}`, a = ta.selectionStart ?? ta.value.length;
+      ta.value = ta.value.slice(0, a) + ins + ta.value.slice(ta.selectionEnd ?? a);
+      ta.focus(); ta.selectionStart = ta.selectionEnd = a + ins.length; ta.dispatchEvent(new Event("input"));
+      return;
+    }
+    if (e.target.closest("[data-save]")) {
+      const name = $("#pa-name").value.trim(), text = $("#pa-text").value.trim();
+      const out = (root.querySelector("#pa-outs [aria-pressed=true]") || {}).dataset?.out || "note";
+      if (!text) { ctx0.toast("Write the prompt first."); $("#pa-text").focus(); return; }
+      const old = mine.find(x => x.id === editing), id = old ? old.id : "u-" + uid();
+      await saveRow({ ...(old || { uses: 0, created: Date.now() }), id, name: name || "Untitled prompt", text, out, updated: Date.now() });
+      editing = id; ctx0.toast("Saved"); await load(); draw(); return;
+    }
+    if (e.target.closest("[data-del]")) {
+      if (!confirm("Delete this prompt?")) return;
+      await store.remove(APP, editing); editing = null; await load(); draw();
+    }
+  });
+  el.addEventListener("change", e => { if (e.target.id === "pa-target") { sel = e.target.value; draw(); } });
+  // drop a file anywhere on the app
+  el.addEventListener("dragover", e => { if ([...(e.dataTransfer?.types || [])].includes("Files")) { e.preventDefault(); el.classList.add("dragging"); } });
+  el.addEventListener("dragleave", e => { if (e.target === el || !el.contains(e.relatedTarget)) el.classList.remove("dragging"); });
+  el.addEventListener("drop", async e => {
+    if (!e.dataTransfer?.files?.length) return;
+    e.preventDefault(); el.classList.remove("dragging");
+    for (const f of e.dataTransfer.files) await takeBack(f);
+  });
+  store.onChange(ch => { if ((ch.app === APP || ch.app === "milestones") && ch.source === "remote" && ctx0.isActive && ctx0.isActive()) load().then(draw); });
+}
+async function show() { await load(); draw(); }
+
+export default { id: APP, name: "Prompts", icon: "sparkles", tint: "violet", mount, show };

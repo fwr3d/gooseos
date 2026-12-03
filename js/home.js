@@ -14,6 +14,7 @@ import { status as walletStatus } from "./apps/wallet/wallet.js";
 import { forToday as resetWeek } from "./apps/reset/reset.js";
 import { standing } from "./apps/grades/grades.js";
 import { drawThumb } from "./apps/whiteboard/whiteboard.js";
+import { status as promptsStatus } from "./apps/prompts/prompts.js";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -22,7 +23,7 @@ const D = 864e5, H = 36e5, M = 6e4;
 export const PAGES = [
   { name: "Today", apps: ["today", "deadlines", "schedule", "reminders"], widgets: ["day", "due"] },
   { name: "Class", apps: ["syllabus", "whiteboard", "pdf", "transfer"], widgets: ["class", "board"] },
-  { name: "Study", apps: ["milestones", "code", "grades"], widgets: ["milestone", "code"] },
+  { name: "Study", apps: ["milestones", "code", "grades", "prompts"], widgets: ["milestone", "code"] },
   { name: "Life", apps: ["wallet", "reset"], widgets: ["money", "reset"] },
 ];
 
@@ -61,7 +62,7 @@ async function gather() {
   const now = Date.now();
   const byId = id => apps.find(a => a.id === id);
   const badge = id => safe(async () => { const a = byId(id); return a && a.badge ? (await a.badge()) || "" : ""; }, "");
-  const [agenda, sched, ms, dls, wallet, reset, grades, gradeDrop, boards, pdfs, fileList, progs, b] = await Promise.all([
+  const [agenda, sched, ms, dls, wallet, reset, grades, gradeDrop, boards, pdfs, fileList, progs, prompts, b] = await Promise.all([
     safe(() => agendaList({ done: true }), []),
     safe(() => classStatus(now), null),
     safe(() => loadMilestones(), []),
@@ -74,10 +75,11 @@ async function gather() {
     safe(() => store.list("pdf"), []),
     safe(() => files.list(), []),
     safe(() => store.list("code"), []),
+    safe(() => promptsStatus(now), null),
     Promise.all(["deadlines", "reminders", "reset", "transfer"].map(badge)),
   ]);
   const [bDead, bRem, bReset, bTrans] = b;
-  return { now, agenda, sched, ms, dls, wallet, reset, grades, gradeDrop, boards, pdfs, fileList, progs, bDead, bRem, bReset, bTrans };
+  return { now, agenda, sched, ms, dls, wallet, reset, grades, gradeDrop, boards, pdfs, fileList, progs, prompts, bDead, bRem, bReset, bTrans };
 }
 
 /* ---------- what each icon says: the line under it, its ring and whether it needs you ---------- */
@@ -179,6 +181,9 @@ function states(d) {
   if (d.bReset || (rs && rs.nudge)) out.reset = { data: "Plan next week", urgent: true };
   else if (rs && rs.pins.length) { const n = rs.pins.filter(p => p.done).length; out.reset = { data: `${n} of ${rs.pins.length} done`, ring: n / rs.pins.length }; }
   else out.reset = { data: new Date(now).getDay() === 0 ? "Sunday · plan the week" : "Plan on Sunday" };
+
+  // Prompts: what's waiting on Claude, or what just came back
+  out.prompts = { data: d.prompts ? d.prompts.data : "Make a file", ring: null };
 
   return out;
 }
