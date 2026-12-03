@@ -15,7 +15,7 @@ import * as store from "../../store.js";
 import { svg } from "../../icons.js";
 import { dueLabel, toLocalInput } from "../deadlines/parse.js";
 import { knownCourses, courseColor } from "../deadlines/deadlines.js";
-import { TEMPLATES, DAY_NAMES, DEFAULT_BLOCKED, buildPlan, replan, shakyReviewDate, offBreaks } from "./plan.js";
+import { TEMPLATES, DAY_NAMES, DEFAULT_BLOCKED, buildPlan, replan, shakyReviewDate, offBreaks, unitsFrom } from "./plan.js";
 import { respace, balance, offDays } from "./spacing.js";
 import * as files from "../../files.js";
 import * as sync from "../../sync.js";
@@ -271,6 +271,7 @@ async function renderDetail(id) {
             <span class="ms-menu" role="menu" hidden>
               <button role="menuitem" data-act="add-open">${svg("plus")}Add a step</button>
               <button role="menuitem" data-act="replan" title="Spread the unfinished steps from today to the due date">${svg("refreshCw")}Re-plan from today</button>
+              ${m.template === "exam" ? `<button role="menuitem" data-act="units">${svg("listChecks")}Split into units</button>` : ""}
               <button role="menuitem" data-act="edit">${svg("pencilLine")}Edit plan</button>
               <button role="menuitem" class="danger" data-act="del">${svg("trash2")}Delete</button>
             </span></span>
@@ -522,6 +523,68 @@ async function update(id, fn) {
   return next;
 }
 
+/* ---------- exam units ----------
+   Each unit ("Functions", "Rate of change") is its own study step. Units can come from the
+   syllabus: Syllabus Scanner saves dated topic lines on the course ({ topics: [{ title, date }] }),
+   and the ones after the class's previous exam and up to this one are this exam's units. */
+const sameCourse = (a, b) => String(a || "").replace(/\s+/g, "").toLowerCase() === String(b || "").replace(/\s+/g, "").toLowerCase();
+async function syllabusUnits(course, due) {
+  if (!course || !due) return [];
+  const row = (await store.list("courses").catch(() => [])).find(r => r.data && sameCourse(r.data.code, course));
+  const topics = (row && row.data.topics) || [];
+  if (!topics.length) return [];
+  const exams = (await store.list("deadlines").catch(() => [])).map(r => r.data).filter(d => d && d.due && sameCourse(d.course, course)
+    && (d.type === "exam" || /\b(exam|midterm|final)\b/i.test(d.title || "")) && d.due < due - 864e5);
+  const prev = exams.reduce((t, d) => Math.max(t, d.due), 0);
+  return [...new Set(topics.filter(t => t.date > prev && t.date <= due).map(t => t.title))];
+}
+/** "Split into units" on an exam plan: unfinished study steps become one step per unit. Finished steps,
+    the final review and "again" steps stay. A unit you already finished a step for isn't added again. */
+async function openUnits(m) {
+  const doneTopics = new Set(m.steps.filter(s => s.done && s.topic).map(s => s.topic.toLowerCase()));
+  const current = m.steps.filter(s => !s.done && s.kind === "study" && s.topic).map(s => s.topic);
+  const fromSyl = await syllabusUnits(m.course, m.due);
+  const breaks = await loadBreaks(), space = await spacing(), blocked = m.blockedDays || DEFAULT_BLOCKED;
+  const back = document.createElement("div"); back.className = "ap-back";
+  back.innerHTML = `<form class="ap-sheet ms-sheet" role="dialog" aria-modal="true" aria-label="Split into units" autocomplete="off">
+    <h2>Split into units</h2>
+    <p class="note" style="margin:0">Each unit gets its own study step before the final review. Finished steps stay.</p>
+    <label><span class="ms-units-h">Units (one per line)${fromSyl.length ? `<button type="button" class="ms-syl" data-syl>From the syllabus (${fromSyl.length})</button>` : ""}</span>
+      <textarea class="field" name="units" placeholder="Functions\nRate of change\nDerivatives">${esc(current.join("\n"))}</textarea></label>
+    <label><span>New steps</span><div class="ms-preview" id="mu-preview"></div></label>
+    <span class="ap-err" id="mu-err"></span>
+    <div class="acts"><span></span><span style="display:flex;gap:8px"><button type="button" class="pill-btn secondary" data-cancel>Cancel</button><button class="pill-btn" type="submit">Split</button></span></div>
+  </form>`;
+  root.appendChild(back);
+  const f = back.querySelector("form"), close = () => back.remove();
+  back.addEventListener("click", e => { if (e.target === back || e.target.closest("[data-cancel]")) close(); });
+  const build = () => {
+    const units = unitsFrom(f.units.value).filter(u => !doneTopics.has(u.toLowerCase()));
+    if (!units.length || m.due < Date.now()) return [];
+    const fresh = buildPlan("exam", Date.now(), m.due, blocked, { topics: units }).filter(s => s.kind === "study");
+    const keep = m.steps.filter(s => s.done || s.kind !== "study");
+    const steps = offBreaks([...keep, ...fresh], Date.now(), m.due, breaks, blocked).steps;
+    return respace({ ...m, steps }, space.all, Date.now(), space.ctx).steps.sort((a, b) => a.date - b.date);
+  };
+  const preview = () => {
+    const steps = build(), box = f.querySelector("#mu-preview");
+    box.innerHTML = m.due < Date.now() ? `<div>This exam's date has passed.</div>`
+      : steps.filter(s => !s.done).map(s => `<div><span>${esc(dueLabel(s.date))}</span>${esc(s.title)}</div>`).join("") || `<div>Write the units above, one per line.</div>`;
+  };
+  f.querySelector("[data-syl]")?.addEventListener("click", () => { f.units.value = fromSyl.join("\n"); preview(); });
+  f.units.addEventListener("input", preview);
+  preview();
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const steps = build();
+    if (!steps.length) { f.querySelector("#mu-err").textContent = "Add at least one unit."; return; }
+    const n = steps.filter(s => s.kind === "study" && !s.done).length;
+    await update(m.id, x => ({ ...x, steps }));
+    close(); renderDetail(m.id); ctx0.toast(`Split into ${n} unit${n === 1 ? "" : "s"}`);
+  };
+  setTimeout(() => f.units.focus(), 50);
+}
+
 /* ---------- new / edit sheet ---------- */
 async function openSheet({ edit, prefill = {} } = {}) {
   const courses = await knownCourses();
@@ -563,7 +626,7 @@ async function openSheet({ edit, prefill = {} } = {}) {
   const opts = () => {
     const extra = (f.querySelector("#ms-extra")?.value || "");
     const t = mineOf(template);
-    return t ? { steps: t.steps } : template === "exam" ? { topics: extra.split(/[,\n]/) } : template === "custom" ? { lines: extra.split("\n") } : {};
+    return t ? { steps: t.steps } : template === "exam" ? { topics: unitsFrom(extra) } : template === "custom" ? { lines: extra.split("\n") } : {};
   };
   // template picker: the built-in ones, then yours, then a button to make one
   const drawTpls = () => {
@@ -607,14 +670,24 @@ async function openSheet({ edit, prefill = {} } = {}) {
   const showExtra = () => {
     const l = f.querySelector("#ms-extra-l"); if (!l) return;
     l.hidden = !(template === "exam" || template === "custom");
-    f.querySelector("#ms-extra-h").textContent = template === "exam" ? "Topics on the exam (optional, comma separated)" : "Your steps (one per line)";
-    f.querySelector("#ms-extra").placeholder = template === "exam" ? "recursion, linked lists, trees, big-O" : "Email the professor\nFirst draft\nFinal version";
+    f.querySelector("#ms-extra-h").innerHTML = template === "exam" ? `Units (optional, one per line: each one gets its own study step)<button type="button" class="ms-syl" data-syl hidden></button>` : "Your steps (one per line)";
+    f.querySelector("#ms-extra").placeholder = template === "exam" ? "Functions\nRate of change\nDerivatives" : "Email the professor\nFirst draft\nFinal version";
+    if (template === "exam") sylCheck();
   };
+  // "From the syllabus": units the Syllabus Scanner found for this class, between its last exam and this one
+  let sylUnits = [];
+  const sylCheck = async () => {
+    const b = f.querySelector("[data-syl]"); if (!b) return;
+    sylUnits = await syllabusUnits(f.course.value.trim(), dueMs());
+    b.hidden = !sylUnits.length; b.textContent = `From the syllabus (${sylUnits.length})`;
+  };
+  f.addEventListener("click", e => { if (e.target.closest("[data-syl]")) { e.preventDefault(); f.querySelector("#ms-extra").value = sylUnits.join("\n"); preview(); } });
+  f.course.addEventListener("change", () => template === "exam" && sylCheck());
   f.querySelectorAll("[data-day]").forEach(b => b.onclick = () => {
     const d = +b.dataset.day; blocked = blocked.includes(d) ? blocked.filter(x => x !== d) : [...blocked, d];
     b.setAttribute("aria-pressed", blocked.includes(d)); preview();
   });
-  f.due.addEventListener("input", preview);
+  f.due.addEventListener("input", () => { preview(); if (template === "exam") sylCheck(); });
   f.querySelector("#ms-extra")?.addEventListener("input", preview);
   showExtra(); preview();
 
@@ -814,11 +887,7 @@ async function mount(el, ctx) {
       ctx0.toast("Deadline marked done"); renderDetail(id); return;
     }
     if (act === "pick-doc") { openDoc = did; selectStep(sid); return; }
-    if (act === "ws-open" && doc) {
-      openReader(doc, { onEdit: () => openDocEditor(root, doc, { toast: ctx0.toast, prompt: promptFor(String(doc.owner).split(":")[2] || null), onSave: () => renderDetail(id), onDelete: () => renderDetail(id) }),
-        onPractice: () => practice(id, doc) });
-      return;
-    }
+    if (act === "ws-open" && doc) { readDoc(id, doc); return; }
     if (act === "ws-practice" && doc) { practice(id, doc); return; }
     if (act === "ws-practice-shaky" && doc) { practice(id, doc, { only: marksShakyKeys(doc) }); return; }
     if (act === "more-steps") { expanded = !expanded; renderDetail(id); return; }
@@ -913,6 +982,8 @@ async function mount(el, ctx) {
     } else if (act === "save-tpl") {
       const raw = await store.get(APP, id);
       openCreator(root, { prefill: { name: tplLabel(raw) === "Custom" ? raw.title : `My ${tplLabel(raw).toLowerCase()}`, steps: stepsFromPlan({ id, ...raw }) }, toast: ctx0.toast });
+    } else if (act === "units") {
+      const raw = await store.get(APP, id); if (raw) openUnits({ id, ...raw });
     } else if (act === "edit") {
       const raw = await store.get(APP, id); openSheet({ edit: { id, ...raw } });
     } else if (act === "del") {
@@ -988,8 +1059,24 @@ async function show(arg) {
     openSheet({ prefill });
     return;
   }
-  if (a) return renderDetail(decodeURIComponent(a));
+  if (a) {
+    // "#milestones/<id>?doc=<docId>" opens the plan with that doc already open (used by Prompts).
+    const [path, qs] = a.split("?"), id = decodeURIComponent(path);
+    const did = new URLSearchParams(qs || "").get("doc");
+    await renderDetail(id);
+    if (did) {
+      history.replaceState(null, "", `#${APP}/${path}`);
+      const doc = ws && ws.id === id ? ws.docs.find(d => d.id === did) : null;
+      if (doc) readDoc(id, doc);
+    }
+    return;
+  }
   return renderList();
+}
+
+function readDoc(id, doc) {
+  openReader(doc, { onEdit: () => openDocEditor(root, doc, { toast: ctx0.toast, prompt: promptFor(String(doc.owner).split(":")[2] || null), onSave: () => renderDetail(id), onDelete: () => renderDetail(id) }),
+    onPractice: () => practice(id, doc) });
 }
 
 export default { id: APP, name: "Milestones", icon: "milestone", tint: "blue", mount, show, agenda, complete };

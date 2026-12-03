@@ -21,7 +21,7 @@ import { kit, appBar, appDot, label, openOutside, ask } from "../kit.js";
 import { courseColor } from "../deadlines/deadlines.js";
 import { loadMilestones } from "../milestones/milestones.js";
 import { listDocs, saveDoc, parseQuestions, copyText } from "../milestones/workspace.js";
-import { GROUPS, OUT, homeGroup, promptContext, buildPrompt, claudeUrl } from "../milestones/prompts.js";
+import { GROUPS, OUT, homeGroup, promptContext, buildPrompt, claudeUrl, optionsFor, optionsHtml, pickOption, rememberOptions } from "../milestones/prompts.js";
 
 const APP = "prompts", D = 864e5;
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -68,7 +68,7 @@ export async function status(now = Date.now()) {
 }
 
 /* ---------- state ---------- */
-let root = null, ctx0 = null, tab = "work", sel = null, editing = null, query = "", alsoAll = false;
+let root = null, ctx0 = null, tab = "work", sel = null, editing = null, query = "", alsoAll = false, libSel = null;
 let fileCount = new Map();   // plan id -> files attached to it
 let ms = [], runs = [], mine = [], docsByM = new Map(), attByM = new Map();
 const $ = s => root.querySelector(s);
@@ -90,12 +90,6 @@ async function load() {
 
 /* ---------- drawing ---------- */
 const tile = (ext, out = "") => `<span class="pa-file${out ? " " + out : ""}">${esc(ext)}</span>`;
-const promptRow = (p, c, big = false) => {
-  const why = p.needs ? p.needs(c) : "";
-  return `<button class="pa-p${big ? " big" : ""}" data-p="${esc(p.id)}" ${why ? "disabled" : ""}>${tile(EXT[p.out], p.out)}
-    <span class="grow"><b>${esc(p.label)}</b><span>${esc(why || (p.mine ? `${OUT[p.out]} · yours` : p.desc))}</span></span>
-    <span class="pa-out">${esc(OUT[p.out])}</span></button>`;
-};
 /* ---------- Working on: the plans you have going, as cards ---------- */
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const dot = code => code ? `<i class="pa-dot" style="background:${courseColor(code)}"></i>` : "";
@@ -126,7 +120,6 @@ function sourcesOf(p, c) {
   const out = [];
   if (p.mat && c.files.length) out.push(...c.files.slice(0, 2), ...(c.files.length > 2 ? [`+${c.files.length - 2} more`] : []));
   if (c.exam && c.topics.length && !c.step && /guide|mock|cheat|practice|flash|plan/.test(p.id)) out.push(plural(c.topics.length, "topic"));
-  if (p.id === "plan" && c.open.length) out.push(plural(c.open.length, "session") + " left");
   return out.slice(0, 3);
 }
 function reasonOf(p, c) {
@@ -151,7 +144,7 @@ function runRow(r) {
     <span class="grow"><b class="mono">${esc(r.file)}</b><span>${dot(m && m.course)}${esc(where)} · asked ${esc(ago(r.created))}</span>
       <span class="pa-run-acts"><button class="ak-ghost sm" data-add="${esc(r.id)}">${svg("fileUp")}Add file</button><button class="pa-link" data-paste="${esc(r.id)}">Paste instead</button><button class="pa-link" data-drop="${esc(r.id)}">Stop waiting</button></span></span>
     <span class="pa-wait">waiting</span></div>`;
-  return `<button class="pa-run back" data-open="${esc(r.mid)}">${tile("MD", r.out)}
+  return `<button class="pa-run back" data-ms="${esc(r.mid)}" data-doc="${esc(r.docId || "")}">${tile("MD", r.out)}
     <span class="grow"><b class="mono">${esc(r.file)}</b><span>${dot(m && m.course)}${esc(where)} · ${esc(OUT[r.out] || "Note")}</span></span>
     <span class="pa-when">${esc(dayWord(r.back))}</span></button>`;
 }
@@ -202,15 +195,29 @@ function targetPicker() {
   if (!m) return "";
   return `<label class="pa-target">Fills in<select class="field" id="pa-target">${list.map(x => `<option value="${esc(x.id)}"${x.id === m.id ? " selected" : ""}>${esc(x.title)}${x.course ? ` · ${esc(x.course)}` : ""}</option>`).join("")}</select></label>`;
 }
+const OPT_WORDS = { count: "how many", level: "the difficulty", qtype: "the question type", length: "the length", units: "which units" };
+const andWords = xs => xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
 async function drawLibrary() {
   const m = current();
   if (!m) { $("#pa-main").innerHTML = emptyMs(); return; }
   const c = await ctxFor(m), all = GROUPS.reduce((n, g) => n + g.prompts.length, 0), q = query.trim().toLowerCase();
   const hit = p => !q || `${p.label} ${p.desc} ${OUT[p.out]}`.toLowerCase().includes(q);
   const shelves = [...GROUPS.map(g => ({ label: g.label, ps: g.prompts.filter(hit) })), { label: "Yours", ps: mine.map(asPrompt).filter(hit) }].filter(x => x.ps.length);
-  $("#pa-main").innerHTML = `<div class="pa-libtop">${targetPicker()}<span class="ap-hint">${q ? `${shelves.reduce((n, x) => n + x.ps.length, 0)} match “${esc(query.trim())}”` : `${all} prompts · ${mine.length} yours`}</span></div>
-    ${shelves.length ? `<div class="pa-shelves">${shelves.map(x => `<div class="ak-card">${label(x.label, String(x.ps.length))}<div class="pa-list">${x.ps.map(p => promptRow(p, c)).join("")}</div></div>`).join("")}</div>`
-      : `<div class="ak-card pa-empty"><b>No prompt matches “${esc(query.trim())}”</b><span class="ap-hint">Write your own in Yours and it will.</span></div>`}`;
+  const flat = shelves.flatMap(x => x.ps);
+  const p = flat.find(x => x.id === libSel) || flat.find(x => !(x.needs && x.needs(c))) || flat[0];
+  const top = `<div class="pa-libtop">${targetPicker()}<span class="ap-hint">${q ? `${flat.length} match “${esc(query.trim())}”` : `${all} prompts · ${mine.length} yours`}</span></div>`;
+  if (!p) { $("#pa-main").innerHTML = `${top}<div class="ak-card pa-empty"><b>No prompt matches “${esc(query.trim())}”</b><span class="ap-hint">Write your own in Yours and it will.</span></div>`; return; }
+  const why = p.needs ? p.needs(c) : "";
+  const row = x => `<button class="pa-li" data-lp="${esc(x.id)}" aria-current="${x === p}">${tile("MD", x.out)}<span class="grow"><b>${esc(x.label)}</b><span>${esc(x.mine ? "Yours" : x.desc)}</span></span></button>`;
+  $("#pa-main").innerHTML = `${top}<div class="pa-lib">
+    <div class="ak-card pa-libl">${shelves.map(x => `<section class="pa-shelf"><h5>${esc(x.label)}<span>${x.ps.length}</span></h5>${x.ps.map(row).join("")}</section>`).join("")}</div>
+    <aside class="ak-card pa-libr">
+      <div class="pa-lr-h">${tile("MD", p.out)}<span class="grow"><b>${esc(p.label)}</b><span>${esc(OUT[p.out])}${p.mat ? " · uses your class files" : ""}</span></span></div>
+      <p class="pa-lr-d">${esc(why || (p.mine ? "A prompt you wrote. GooseOS fills in the blanks." : p.desc))}</p>
+      ${label("What Claude gets", `for ${esc(m.title)}`)}
+      <pre class="pa-pre">${esc(buildPrompt(p, c, { file: fileName(m, p.label) }))}</pre>
+      <div class="pa-lr-f"><span class="ap-hint">${p.opts ? `You can pick ${andWords(Object.keys(p.opts).map(k => OPT_WORDS[k]))} before it opens.` : ""}</span><button class="ak-solid" data-p="${esc(p.id)}" ${why ? "disabled" : ""}>${svg("externalLink")}Make it</button></div>
+    </aside></div>`;
 }
 async function drawYours() {
   const m = current(), c = m ? await ctxFor(m) : null;
@@ -258,12 +265,13 @@ const fileName = (m, label) => `gooseos-${slug(m.title) || "plan"}-${slug(label)
 function findPrompt(id) { return GROUPS.flatMap(g => g.prompts).find(p => p.id === id) || (mine.find(u => u.id === id) && asPrompt(mine.find(u => u.id === id))); }
 async function openPrompt(p) {
   const m = current(); if (!m || !p) return;
-  const c = await ctxFor(m), file = fileName(m, p.label), text = buildPrompt(p, c, { file });
+  const c = await ctxFor(m), file = fileName(m, p.label), o = optionsFor(p, c), text = buildPrompt(p, c, { file, opts: o });
   const blanks = (text.match(/\[[^\]]+\]/g) || []).length;
   const back = document.createElement("div"); back.className = "ap-back";
   back.innerHTML = `<div class="ap-sheet pa-sheet" role="dialog" aria-modal="true" aria-label="${esc(p.label)}">
     <div class="pa-sh"><h2>${esc(p.label)}</h2><button class="icon-btn" data-x aria-label="Close">${svg("x")}</button></div>
     <span class="ap-hint">For ${esc(m.title)}${m.course ? ` · ${esc(m.course)}` : ""}${blanks ? `. Fill in the part${blanks === 1 ? "" : "s"} in [brackets] in Claude` : ""}${p.mat && c.files.length ? `, and attach ${esc(c.files.join(", "))}` : ""}.</span>
+    ${optionsHtml(p, o, c)}
     <textarea class="field pa-text" aria-label="Prompt" spellcheck="false">${esc(text)}</textarea>
     <div class="pa-lands">${tile("MD", p.out)}<span class="grow"><b class="mono">${esc(file)}</b><span>Comes back as ${esc(OUT[p.out].toLowerCase())} on ${esc(m.title)}</span></span></div>
     <div class="pa-acts"><button class="pill-btn secondary" data-copy>${svg("copy")}Copy</button><button class="pill-btn" data-go>${svg("sparkles")}Make it in Claude</button></div></div>`;
@@ -274,6 +282,14 @@ async function openPrompt(p) {
   addEventListener("keydown", onKey);
   back.addEventListener("click", async e => {
     if (e.target === back || e.target.closest("[data-x]")) { close(); return; }
+    const ob = e.target.closest("[data-opt], [data-unit]");
+    if (ob) {
+      if (!pickOption(o, ob)) return;
+      rememberOptions(p, o);
+      for (const x of ob.parentElement.children) x.setAttribute("aria-pressed", String(x.dataset.unit != null ? o.units.includes(x.dataset.unit) : String(o[x.dataset.opt]) === x.dataset.v));
+      ta.value = buildPrompt(p, c, { file, opts: o });
+      return;
+    }
     if (e.target.closest("[data-copy]")) { const ok = await copyText(ta.value); ctx0.toast(ok ? "Prompt copied" : "Couldn't copy. Select the text instead."); return; }
     if (e.target.closest("[data-go]")) {
       await copyText(ta.value);
@@ -352,11 +368,16 @@ async function mount(el, ctx) {
     const t = e.target.closest("[data-tab]"); if (t) { tab = t.dataset.tab; if (tab !== "lib") { query = ""; el.querySelector("#pa-q").value = ""; } draw(); return; }
     if (e.target.closest("[data-also]")) { alsoAll = !alsoAll; draw(); return; }
     const mb = e.target.closest("[data-m]"); if (mb) { sel = mb.dataset.m; alsoAll = false; draw(); return; }
+    const lp = e.target.closest("[data-lp]");
+    if (lp) {   // Library: pick a prompt to preview; on a phone the preview is far below, so open it
+      if (matchMedia("(max-width:720px)").matches) { const p = findPrompt(lp.dataset.lp); const why = p && p.needs && current() ? p.needs(await ctxFor(current())) : ""; if (why) ctx0.toast(why); else openPrompt(p); return; }
+      libSel = lp.dataset.lp; draw(); return;
+    }
     const pb = e.target.closest("[data-p]"); if (pb) { openPrompt(findPrompt(pb.dataset.p)); return; }
     const ab = e.target.closest("[data-add]"); if (ab) { pickFile(runs.find(r => r.id === ab.dataset.add)); return; }
     const pa = e.target.closest("[data-paste]"); if (pa) { pasteInstead(runs.find(r => r.id === pa.dataset.paste)); return; }
     const db = e.target.closest("[data-drop]"); if (db) { await store.remove(APP, db.dataset.drop); await load(); draw(); return; }
-    const ob = e.target.closest("[data-open]"); if (ob) { location.hash = `milestones/${encodeURIComponent(ob.dataset.open)}`; return; }
+    const ob = e.target.closest("[data-ms]"); if (ob) { const d = ob.dataset.doc; location.hash = `milestones/${encodeURIComponent(ob.dataset.ms)}${d ? `?doc=${encodeURIComponent(d)}` : ""}`; return; }
     if (e.target.closest("#pa-drop")) { pickFile(null); return; }
     if (e.target.closest("[data-new]")) { editing = "new"; draw(); return; }
     const eb = e.target.closest("[data-edit]"); if (eb) { editing = eb.dataset.edit; draw(); return; }

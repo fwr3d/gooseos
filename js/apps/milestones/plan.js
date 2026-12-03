@@ -79,17 +79,19 @@ export function placeSteps(steps, from, due, blocked = DEFAULT_BLOCKED) {
 }
 
 /* ---------- exams ----------
-   Kept short and open: a few study sessions spread out, then a final review the
-   night before. How you study in each one is up to you. Topics you list are split
-   across at most 4 sessions, so a plan is never more than 5 steps.
+   Study sessions spread out, then a final review the night before. With units listed
+   ("Functions", "Rate of change"), every unit is its own study step. With more units than
+   evenings, units share an evening, back to back. Without units, 1 to 3 open sessions.
    (Older saved plans may still have the longer kinds: gather, first, quiz, practice,
    mistakes, cheat, night, again. Those keep working.) */
 const at8 = (day, h = STEP_HOUR) => { const t = new Date(day); t.setHours(h, 0, 0, 0); return +t; };
-const MAX_SESSIONS = 4;
+export const UNIT_MIN = 60;
+/** Units from typed text: one per line (or comma separated), no repeats. */
+export const unitsFrom = text => [...new Set(String(text || "").split(/[,\n]/).map(t => t.trim().replace(/^[-•*\d.)\s]+/, "").trim()).filter(Boolean))];
 
-/** Exam steps with dates. opts: { topics: [] } */
+/** Exam steps with dates. opts: { topics: [] } (the units) */
 export function examPlan(from, due, blocked = DEFAULT_BLOCKED, { topics = [] } = {}) {
-  const ts = topics.map(t => t.trim()).filter(Boolean);
+  const ts = [...new Set(topics.map(t => t.trim()).filter(Boolean))];
   const nightBefore = startOfDay(due - 864e5);
   // working days: everything before the night before (or just today if the exam is tomorrow).
   // With under 3 open days, skipped days (Fri/Sat) get used too: it's crunch time.
@@ -102,15 +104,13 @@ export function examPlan(from, due, blocked = DEFAULT_BLOCKED, { topics = [] } =
   const out = [];
   const add = (s, date) => out.push({ estMin: 45, ...s, date });
 
-  // how many sessions: one per topic group, or by how much time there is
-  const k = ts.length ? Math.min(ts.length, MAX_SESSIONS, n) : n >= 6 ? 3 : n >= 3 ? 2 : 1;
-  const groups = Array.from({ length: k }, (_, i) => ts.slice(Math.round(i * ts.length / k), Math.round((i + 1) * ts.length / k)));
+  // how many sessions: one per unit, or by how much time there is
+  const k = ts.length || (n >= 6 ? 3 : n >= 3 ? 2 : 1);
   // spread them out: first one soon, last one a day or so before the final review
   const at = i => k === 1 ? Math.floor((n - 1) / 2) : Math.round(i * (n - 1) / (k - 1));
-  groups.forEach((g, i) => add({
-    title: g.length ? `Study: ${g.join(", ")}` : k === 1 ? "Study" : `Study (${i + 1} of ${k})`,
-    estMin: 60, kind: "study", ...(g.length === 1 ? { topic: g[0] } : {}),
-  }, when(at(i))));
+  for (let i = 0; i < k; i++) add(ts.length
+    ? { title: `Study ${ts[i]}`, estMin: UNIT_MIN, kind: "study", topic: ts[i] }
+    : { title: k === 1 ? "Study" : `Study (${i + 1} of ${k})`, estMin: 60, kind: "study" }, when(at(i)));
   // the night before (never in the past, never after the exam)
   const t = at8(nightBefore);
   add({ title: "Final review", estMin: 45, kind: "review" }, t > from ? Math.min(t, due - 3600e3) : Math.min(from + 30 * 60e3, due));

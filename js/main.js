@@ -200,7 +200,7 @@ async function drawSettings() {
     <div class="group-h">Theme</div><div class="group"><div class="theme-pick" id="st-theme">${THEMES.map(([k, name, sw]) => `<button type="button" data-theme-pick="${k}" aria-pressed="${k === currentTheme()}"><span class="sw">${sw.map(c => `<i style="background:${c}"></i>`).join("")}</span>${name}</button>`).join("")}</div></div>
     ${hiddenRows()}
     <div class="group-h">About</div>
-    <div class="group"><div class="row"><img src="icons/apple-touch-icon.png" alt="" width="30" height="30" style="border-radius:8px"><div class="grow"><div class="t">GooseOS</div><div class="s">Your school home screen. Line icons from <a href="https://lucide.dev" target="_blank" rel="noopener">Lucide</a>.</div></div></div></div>`;
+    <div class="group"><div class="row"><img src="icons/apple-touch-icon.png" alt="" width="30" height="30" style="border-radius:8px"><div class="grow"><div class="t">GooseOS</div><div class="s">Your school home screen. Some icons are based on <a href="https://lucide.dev" target="_blank" rel="noopener">Lucide</a>.</div></div></div></div>`;
   wireSync();
   $("#st-theme").onclick = e => {
     const b = e.target.closest("[data-theme-pick]"); if (!b) return;

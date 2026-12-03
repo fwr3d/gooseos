@@ -1,4 +1,5 @@
-// Icons from Lucide (https://lucide.dev), v1.66.0, ISC license:
+// Line icons, the fallback for names without a solid drawing (and the base of some solid ones).
+// From Lucide (https://lucide.dev), v1.66.0, ISC license:
 // Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT).
 // All other copyright (c) for Lucide are held by Lucide Contributors.
 // Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted.
@@ -87,18 +88,13 @@ export const ICONS = {
 
 /** Inline style for a small icon circle (.tile-ic): a Halo circle with a dark icon; --tc is the tint's data color. */
 export const tile = tint => `--tc:var(--tint-${tint || "gray"}-solid)`;
-// Every icon carries both sets: the doodle one and the Normal line one. CSS shows the set picked in
-// Settings (html[data-iconset]), so switching changes every open screen at once, no redraw needed.
-const LINE_ATTRS = 'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"';
-function both(name, cls, d) {
-  const doodle = d ? `<svg class="is-doodle" viewBox="${d[0]}">${d[1]}</svg>` : `<svg class="is-doodle" ${LINE_ATTRS} stroke-width="2">${ICONS[name] || ""}</svg>`;
-  const line = LINE[name] ? `<svg class="is-line" ${LINE_ATTRS}>${LINE[name]}</svg>` : `<svg class="is-line" ${LINE_ATTRS}>${ICONS[name] || ""}</svg>`;
-  return `<svg class="ic ic-hand ${cls}" viewBox="0 0 24 24" aria-hidden="true">${doodle}${line}</svg>`;
-}
-/** Full <svg> for an icon name, in both the doodle and the Normal set. */
-export const svg = (name, cls = "") => both(name, cls, HAND_UI[name] || HAND[name]);
-/** App-tile icon: the bigger tile drawing when there is one. */
-export const appSvg = (name, cls = "") => both(name, `ic-app ${cls}`, HAND[name] || HAND_UI[name]);
+// Icons inside the apps are solid two-tone drawings that match the app icons (js/solid-icons.js).
+// A name without a solid drawing falls back to its line drawing, drawn bold.
+const LINE_ATTRS = 'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"';
+/** Full <svg> for an icon name. */
+export const svg = (name, cls = "") => solidSvg(name, cls)
+  || (GLYPHS[name] ? `<svg class="ic ic-solid ${cls}" viewBox="0 0 48 48" aria-hidden="true"><path d="${GLYPHS[name].b}" fill-rule="evenodd" style="fill:var(--ic-accent,currentColor);opacity:var(--ic-accent-o,.42)"/><path d="${GLYPHS[name].a}" fill-rule="evenodd" style="fill:currentColor"/></svg>` : "")
+  || `<svg class="ic ic-line ${cls}" ${LINE_ATTRS} aria-hidden="true">${LINE[name] || ICONS[name] || ""}</svg>`;
 
 /* ---------- home screen app icons ----------
    One glyph per app: two filled shapes (a, b) on a 48x48 grid, fill-rule evenodd.
@@ -137,6 +133,5 @@ export function appIcon(id, { ring = null, urgent = false, size = "" } = {}) {
 /** A small Halo app icon for rows and links inside the apps (put it in a .tile-ic). */
 export const appTile = (id, opts = {}) => appIcon(id, { ...opts, size: "sm" });
 
-import { HAND } from "./hand-icons.js";
-import { HAND_UI } from "./hand-ui.js";
 import { LINE } from "./line-icons.js";
+import { solidSvg } from "./solid-icons.js";

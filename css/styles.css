@@ -452,15 +452,13 @@ body:has(.view:not([hidden]):not([data-app="whiteboard"]):not([data-app="syllabu
 
 
 
-/* every icon holds a doodle and a line drawing; the line one is shown */
-.ic .is-doodle{display:none}
 
 /* ---------- the home look inside the apps ----------
    Flat page color, off-white cards with hairlines, round pills, light big type.
    Prefixed with .view so it wins over each app's own stylesheet, which loads later. */
 .hi.sm{width:32px;height:32px;margin:0;border-width:1px}
 .hi.sm .hg{width:60%;height:60%}
-.tile-ic .ic-hand{width:16px;height:16px}
+.tile-ic .ic{width:16px;height:16px}
 /* app bars that don't use .ap-bar */
 .view :is(.dl-bar,.wb-bar){background:var(--page);border-bottom-color:transparent}
 .view :is(.dl-home,.wb-home){gap:2px;height:36px;background:var(--chip);color:var(--ink);font-weight:500;font-size:13.5px;padding:0 14px 0 8px;border-radius:99px;flex:none}

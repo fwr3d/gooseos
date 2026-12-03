@@ -6,7 +6,7 @@ import apps from "./apps/index.js";
 import * as store from "./store.js";
 import * as files from "./files.js";
 import { list as agendaList } from "./agenda.js";
-import { appIcon } from "./icons.js";
+import { appIcon, svg } from "./icons.js";
 import { status as classStatus } from "./apps/schedule/schedule.js";
 import { loadMilestones } from "./apps/milestones/milestones.js";
 import { loadDeadlines } from "./apps/deadlines/deadlines.js";
@@ -296,12 +296,9 @@ const WIDGETS = {
 };
 
 /* ---------- drawing ---------- */
-const NAV = {
-  search: `<path d="M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14M21 21l-4.3-4.3"/>`,
-  prev: `<path d="m15 18-6-6 6-6"/>`, next: `<path d="m9 18 6-6-6-6"/>`,
-  settings: `<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/>`,
-};
-const navSvg = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${NAV[k]}</svg>`;
+// the dock: magnifier, page arrows, settings
+const NAV = { search: "search", prev: "chevronLeft", next: "chevronRight", settings: "sliders" };
+const navSvg = k => svg(NAV[k]);
 
 function pagesNow() {
   const shown = apps.filter(a => !a.hidden), placed = new Set(PAGES.flatMap(p => p.apps));

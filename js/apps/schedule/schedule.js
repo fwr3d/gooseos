@@ -4,6 +4,7 @@
 // Saved items:
 //   app "courses", one per course:
 //     { code: "CS 18000", name, color, meetings: [{ id, days: "MWF", start: "09:30", end: "10:20", room, kind }] }
+//     weights?: [{ label, pct }], topics?: [{ title, date }]   (from the Syllabus Scanner; topics = exam units)
 //     days use M T W R F S U  (R = Thursday, U = Sunday)
 //   app "schedule", item "semester": { start, end (ms), breaks: [{ id, label, from, to }] }
 import * as store from "../../store.js";

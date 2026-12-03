@@ -29,7 +29,7 @@ export function promptContext(m, step, docs = [], att = []) {
   const course = String(m.course || "").trim();
   const what = `${m.title}${course ? ` (${course})` : ""}`;
   const clean = t => String(t || "").replace(/^(study|review)\s*(\(\d+ of \d+\))?\s*:\s*/i, "").trim();
-  const topical = s => !["review", "night", "again"].includes(s.kind) && !/^(study|final review|full review|review \d+ shaky)/i.test(s.title || "");
+  const topical = s => !["review", "night", "again"].includes(s.kind) && (!!s.topic || !/^(study|final review|full review|review \d+ shaky)/i.test(s.title || ""));
   const topics = [...new Set(m.steps.filter(topical).map(s => clean(s.topic || s.title)).filter(Boolean))];
   const topic = step ? clean(step.topic || step.title) || m.title : m.title;
   // questions marked shaky in practice, as their text
@@ -47,43 +47,88 @@ export function promptContext(m, step, docs = [], att = []) {
   return { m, step, kind: m.template || "custom", course, what, when, topic, topics, shaky: shaky.slice(0, 15), files, open, math, code, exam: m.template === "exam" };
 }
 
+/* ---------- options ----------
+   A prompt lists the options it takes in `opts`, with its defaults: { count: 10, level: "mixed", ... }.
+   The sheet shows them as buttons and remembers your last pick per prompt on this device. */
+export const OPTS = {
+  count: { label: "How many", values: [3, 5, 8, 10, 15, 20, 30] },
+  level: { label: "Difficulty", values: [["easy", "Easier"], ["mixed", "Easy to hard"], ["hard", "Harder"]] },
+  qtype: { label: "Type", values: [["mixed", "Mixed"], ["mc", "Multiple choice"], ["short", "Short answer"], ["problems", "Problems"]] },
+  length: { label: "Length", values: [["short", "Short"], ["normal", "Normal"], ["long", "Detailed"]] },
+  units: { label: "Units" },
+};
+const LEVEL = { easy: "Keep it on the easier side: the basics, checked well.", mixed: "Go from easy to hard.", hard: "Make it hard, like the toughest questions that show up on the exam." };
+const QTYPE = { mixed: "", mc: "Make every question multiple choice with 4 options (A to D), and give the letter in the answer.", short: "Make every question short answer: one or two lines to answer.", problems: "Make every question a problem to work out, and show the full working in the answer." };
+const LENGTH = { short: "Keep it short: only what matters most.", normal: "", long: "Go deep: cover the details and the edge cases too." };
+const OPTS_KEY = "prompt-opts";
+const savedAll = () => { try { return JSON.parse(localStorage.getItem(OPTS_KEY) || "{}"); } catch (e) { return {}; } };
+/** The options for prompt p: its defaults, then what you picked last time. Units start as every topic. */
+export function optionsFor(p, c) {
+  const def = p.opts || {}, last = savedAll()[p.id] || {}, o = {};
+  for (const k of Object.keys(def)) if (k !== "units") o[k] = OPTS[k].values.some(v => (Array.isArray(v) ? v[0] : v) === last[k]) ? last[k] : def[k];
+  if (def.units && c.topics.length > 1 && !c.step) o.units = [...c.topics];
+  return o;
+}
+export function rememberOptions(p, o) {
+  try { const all = savedAll(); const { units, ...rest } = o; all[p.id] = rest; localStorage.setItem(OPTS_KEY, JSON.stringify(all)); } catch (e) { /* only a convenience */ }
+}
+/** The option buttons for prompt p (empty when it has none). */
+export function optionsHtml(p, o, c) {
+  const rows = [];
+  for (const k of Object.keys(p.opts || {})) {
+    if (k === "units") {
+      if (!o.units) continue;
+      rows.push(`<div class="po-row"><span class="po-lab">${OPTS.units.label}</span><div class="ak-tabs po-tabs">${c.topics.map(t => `<button data-unit="${esc(t)}" aria-pressed="${o.units.includes(t)}">${esc(t)}</button>`).join("")}</div></div>`);
+      continue;
+    }
+    const vals = OPTS[k].values.map(v => Array.isArray(v) ? v : [v, String(v)]);
+    rows.push(`<div class="po-row"><span class="po-lab">${OPTS[k].label}</span><div class="ak-tabs po-tabs">${vals.map(([v, l]) => `<button data-opt="${k}" data-v="${v}" aria-pressed="${o[k] === v}">${esc(l)}</button>`).join("")}</div></div>`);
+  }
+  return rows.length ? `<div class="po-opts">${rows.join("")}</div>` : "";
+}
+/** Apply a click on an option button to o. Returns true when something changed. */
+export function pickOption(o, btn) {
+  if (btn.dataset.unit != null) {
+    const t = btn.dataset.unit, on = o.units.includes(t);
+    if (on && o.units.length === 1) return false;      // keep at least one unit
+    o.units = on ? o.units.filter(x => x !== t) : [...o.units, t];
+    return true;
+  }
+  const k = btn.dataset.opt, raw = btn.dataset.v, v = typeof OPTS[k].values[0] === "number" ? +raw : raw;
+  if (o[k] === v) return false;
+  o[k] = v; return true;
+}
+
 /* ---------- the prompts ----------
-   Each: { id, label, out, desc, mat (uses your class materials), needs(c) → reason it can't run yet, body(c) → lines } */
-const scope = c => c.step ? c.topic : c.exam && c.topics.length ? c.topics.join("; ") : c.topic;
+   Each: { id, label, out, desc, mat (uses your class materials), opts (options and their defaults),
+           needs(c) → reason it can't run yet, body(c, o) → lines } */
+const scope = (c, o = {}) => o.units && o.units.length ? o.units.join("; ") : c.step ? c.topic : c.exam && c.topics.length ? c.topics.join("; ") : c.topic;
+const extra = (...xs) => xs.filter(Boolean).join(" ");
 export const GROUPS = [
   { id: "exam", label: "Test or quiz", prompts: [
-    { id: "guide", label: "Study guide", out: "guide", mat: true, desc: "Key ideas in order, every definition and formula, one worked example each",
-      body: c => [`Make me a study guide on ${scope(c)}.`, "Go through the key ideas in the order I should learn them. For each one: the definition or formula, what it means in plain words, one short worked example, and the mistake students usually make with it."] },
-    { id: "practice", label: "Practice questions", out: "questions", desc: "10 exam-style questions, easy to hard, with answers",
-      body: c => [`Write 10 practice questions on ${scope(c)}, from easy to hard, in the style that shows up on a college exam.`, "Mix quick checks of the basics with multi-step problems like the ones that are worth the most points."] },
-    { id: "mock", label: "Mock exam", out: "questions", desc: "A full practice exam over every topic, with point values",
-      body: c => [`Write a full mock exam for ${c.what}${c.topics.length ? ` covering ${c.topics.join("; ")}` : ""}.`, "15 questions, weighted toward what usually carries the most points, with the point value in brackets after each question. Make it a little harder than the real thing."] },
+    { id: "guide", label: "Study guide", out: "guide", mat: true, desc: "Key ideas in order, every definition and formula, one worked example each", opts: { length: "normal", units: true },
+      body: (c, o) => [`Make me a study guide on ${scope(c, o)}.`, extra("Go through the key ideas in the order I should learn them. For each one: the definition or formula, what it means in plain words, one short worked example, and the mistake students usually make with it.", LENGTH[o.length])] },
+    { id: "practice", label: "Practice questions", out: "questions", desc: "Exam-style questions with answers", opts: { count: 10, level: "mixed", qtype: "mixed", units: true },
+      body: (c, o) => [`Write ${o.count} practice questions on ${scope(c, o)}, in the style that shows up on a college exam.`, extra(LEVEL[o.level], QTYPE[o.qtype] || "Mix quick checks of the basics with multi-step problems like the ones worth the most points.")] },
+    { id: "mock", label: "Mock exam", out: "questions", desc: "A full practice exam over every topic, with point values", opts: { count: 15, level: "hard", qtype: "mixed", units: true },
+      body: (c, o) => [`Write a full mock exam for ${c.what} covering ${scope(c, o)}.`, extra(`${o.count} questions, weighted toward what usually carries the most points, with the point value in brackets after each question.`, LEVEL[o.level], QTYPE[o.qtype])] },
     { id: "shaky", label: "Fix what I got wrong", out: "guide", desc: "Re-teaches every question you marked Shaky, then checks you again",
       needs: c => c.shaky.length ? "" : "Mark some practice questions Shaky first.",
       body: c => ["I got these practice questions wrong or wasn't sure about them:", list(c.shaky), "For each one: explain the idea behind it from scratch, solve it step by step saying why each step is taken, and name the mistake I probably made. Then give me one new question like it, with its answer right after, so I can check myself."] },
-    { id: "cheat", label: "One-page review sheet", out: "guide", mat: true, desc: "Every formula, rule and definition on one dense page",
-      body: c => [`Make a dense one-page review sheet for ${scope(c)}: every formula, definition and rule, grouped by topic, plus a short "which method do I use when" section.`, "One line per item, no long explanations. It should be what I read in the last 15 minutes before the exam."] },
-    { id: "worked", label: "Worked examples", out: "guide", desc: "4 problems solved step by step, from textbook to tricky",
-      body: c => [`Show me 4 worked examples on ${scope(c)}, from a standard textbook problem up to a tricky exam-style one.`, "Show every step and say why it's taken. After each, one line on how to recognize this type of problem."] },
-    { id: "flash", label: "Flashcards", out: "questions", desc: "20 quick recall cards you can flip through in Practice",
-      body: c => [`Make 20 flashcards for ${scope(c)}.`, "Each question is one thing to recall: a term, a formula, a rule or when to use something. Each answer is one or two lines."] },
-    { id: "plan", label: "Plan my study sessions", out: "note", desc: "What to cover in each session you have left",
-      needs: c => c.open.length ? "" : "There are no steps left to plan.",
-      body: c => [`These are the study sessions I have left before the exam:`, list(c.open), `Tell me what to cover in each one and roughly how to split the time, putting the most effort where exams${c.course ? ` in ${c.course}` : ""} usually put the most points.${c.shaky.length ? ` I still have ${c.shaky.length} practice question${c.shaky.length === 1 ? "" : "s"} marked shaky, so leave time to redo them.` : ""}`] },
+    { id: "cheat", label: "One-page review sheet", out: "guide", mat: true, desc: "Every formula, rule and definition on one dense page", opts: { units: true },
+      body: (c, o) => [`Make a dense one-page review sheet for ${scope(c, o)}: every formula, definition and rule, grouped by topic, plus a short "which method do I use when" section.`, "One line per item, no long explanations. It should be what I read in the last 15 minutes before the exam."] },
+    { id: "worked", label: "Worked examples", out: "guide", desc: "Problems solved step by step, from textbook to tricky", opts: { count: 4, level: "mixed", units: true },
+      body: (c, o) => [`Show me ${o.count} worked examples on ${scope(c, o)}.`, extra(LEVEL[o.level], "Show every step and say why it's taken. After each, one line on how to recognize this type of problem.")] },
+    { id: "flash", label: "Flashcards", out: "questions", desc: "Quick recall cards you can flip through in Practice", opts: { count: 20, units: true },
+      body: (c, o) => [`Make ${o.count} flashcards for ${scope(c, o)}.`, "Each question is one thing to recall: a term, a formula, a rule or when to use something. Each answer is one or two lines."] },
   ] },
   { id: "paper", label: "Paper or essay", prompts: [
-    { id: "thesis", label: "Thesis ideas", out: "note", mat: true, desc: "5 arguable thesis statements and how you'd back each one",
-      body: c => [`Give me 5 possible thesis statements for ${c.what}. Each should be specific and arguable, not a fact.`, "For each: one line on the evidence that would support it and the strongest objection to it. Then say which one you'd pick and why.", "The assignment prompt: [paste it here, or attach it]"] },
-    { id: "outline", label: "Outline", out: "guide", mat: true, desc: "Thesis, sections, the evidence each one needs",
-      body: c => [`Build a detailed outline for ${c.what}.`, "Start with a working thesis. Then each section: its main claim, the kind of evidence it needs, and how it ties back to the thesis. End with what the conclusion should do.", "My topic or thesis so far: [write it here]"] },
-    { id: "research", label: "Research plan", out: "note", desc: "Questions to answer and what to search for",
-      body: c => [`Give me a research plan for ${c.what}: the questions I need to answer, search terms for my library database and Google Scholar, and the kinds of sources that would be strongest.`, "Don't name specific books or articles. I'll find real ones myself.", "My topic: [write it here]"] },
+    { id: "thesis", label: "Thesis ideas", out: "note", mat: true, desc: "Arguable thesis statements and how you'd back each one", opts: { count: 5 },
+      body: (c, o) => [`Give me ${o.count} possible thesis statements for ${c.what}. Each should be specific and arguable, not a fact.`, "For each: one line on the evidence that would support it and the strongest objection to it. Then say which one you'd pick and why.", "The assignment prompt: [paste it here, or attach it]"] },
+    { id: "outline", label: "Outline", out: "guide", mat: true, desc: "Thesis, sections, the evidence each one needs", opts: { length: "normal" },
+      body: (c, o) => [`Build a detailed outline for ${c.what}.`, extra("Start with a working thesis. Then each section: its main claim, the kind of evidence it needs, how it ties back to the thesis, and the strongest objection it should answer. End with what the conclusion should do.", LENGTH[o.length]), "My topic or thesis so far: [write it here]"] },
     { id: "rubric", label: "Grade my draft", out: "note", mat: true, desc: "Checks your draft against the rubric, biggest fixes first",
       body: c => [`Grade my draft of ${c.what} against the rubric, point by point.`, "Quote the parts that are weakest and say exactly what to change. List the fixes in order of how many points they're likely worth. Don't rewrite the paper for me.", "Rubric: [paste or attach]", "My draft: [paste or attach]"] },
-    { id: "counter", label: "Counterarguments", out: "note", desc: "The strongest objections and how to answer them",
-      body: c => [`List the 4 strongest objections to my argument in ${c.what}, and for each one, how I could answer it in the paper.`, "My thesis: [write it here]"] },
-    { id: "revise", label: "Revision checklist", out: "guide", desc: "Quick checks for argument, structure, sentences, citations",
-      body: c => [`Make a revision checklist for ${c.what}: argument, structure, paragraphs, sentences, citations and formatting.`, "Each item should be something I can check in under 5 minutes."] },
     { id: "cite", label: "Fix my citations", out: "note", desc: "Puts your works cited in the right format",
       body: () => ["Fix these citations so they follow [MLA / APA / Chicago] exactly, and point out any that are missing information.", "[paste your works cited]"] },
   ] },
@@ -92,46 +137,36 @@ export const GROUPS = [
       body: c => [`Turn the assignment spec for ${c.what} into a checklist of every requirement, including the easy-to-miss ones: file names, formats, edge cases, style rules and what's graded.`, "Then list anything that's unclear that I should ask the professor or TA about.", "The spec: [paste or attach]"] },
     { id: "tasks", label: "Break it into tasks", out: "guide", mat: true, desc: "30–60 minute tasks in order, as a checklist",
       body: c => [`Break ${c.step ? `this part of ${c.what}: ${c.topic}` : c.what} into small tasks I can each finish in 30 to 60 minutes, in order, as a checklist.`, "Flag the task most likely to take longer than it looks."] },
-    { id: "concept", label: "Teach me the concept", out: "guide", desc: "What you need to know for this step, with a small example",
-      body: c => [`Teach me what I need to know for ${c.topic}${c.step ? ` (part of ${c.what})` : ""}: what it is, a minimal example${c.code ? " in code" : ""}, and how it applies here.`, "Don't solve the assignment for me."] },
-    { id: "tests", label: "Test cases", out: "note", desc: "Normal, edge and error cases with expected results",
-      body: c => [`List the test cases I should check for ${c.what}: normal cases, edge cases and error cases.`, "For each: the input and the expected result. Start with the ones graders usually test."] },
+    { id: "concept", label: "Teach me the concept", out: "guide", desc: "What you need to know for this step, with a small example", opts: { length: "normal" },
+      body: (c, o) => [`Teach me what I need to know for ${c.topic}${c.step ? ` (part of ${c.what})` : ""}: what it is, a minimal example${c.code ? " in code" : ""}, and how it applies here.`, extra(LENGTH[o.length], "Don't solve the assignment for me.")] },
+    { id: "tests", label: "Test cases", out: "note", desc: "Normal, edge and error cases with expected results", opts: { count: 10 },
+      body: (c, o) => [`List the ${o.count} test cases I most need to check for ${c.what}: normal cases, edge cases and error cases.`, "For each: the input and the expected result. Start with the ones graders usually test."] },
     { id: "debug", label: "Help me debug", out: "note", desc: "What's causing the error and how to find it yourself",
       body: c => [`I'm stuck on ${c.topic}. Explain what's causing this, how to fix it, and how I could have found it myself.`, "My code: [paste the relevant part]", "The full error or what goes wrong: [paste it]"] },
     { id: "review", label: "Review my work", out: "note", desc: "Bugs, missing requirements, what a grader would mark down",
       body: c => [`Review my work on ${c.topic}. Point out bugs, missing requirements and anything a grader would take points off for.`, "Tell me what to change instead of rewriting it.", "My work: [paste or attach]"] },
   ] },
   { id: "presentation", label: "Presentation", prompts: [
-    { id: "slides", label: "Slide outline", out: "guide", mat: true, desc: "Slide by slide: title, bullets, what to say",
-      body: c => [`Plan a [length]-minute presentation for ${c.what}.`, "Give me a slide-by-slide outline: a title and 2 or 3 bullets per slide, plus one sentence of what to say out loud. Keep the text on slides short."] },
-    { id: "notes", label: "Speaker notes", out: "note", mat: true, desc: "What to say on each slide, about a minute each",
-      body: c => [`Write speaker notes for my slides for ${c.what}: short, natural sentences I'd actually say, about a minute per slide, with a transition into the next slide.`, "My slides: [attach them or paste the text]"] },
-    { id: "qa", label: "Questions they'll ask", out: "questions", desc: "Likely audience questions with answers, to practice out loud",
-      body: c => [`Write the 10 questions my audience or professor is most likely to ask after ${c.what}, including the hard ones.`, "Answer each the way I should say it out loud: short and confident."] },
-    { id: "rehearse", label: "Rehearsal checklist", out: "guide", desc: "Timing checkpoints and what to watch in delivery",
-      body: c => [`Give me a rehearsal checklist for ${c.what}: timing checkpoints, what to watch in my delivery, and what to have ready on the day.`] },
+    { id: "slides", label: "Slide outline", out: "guide", mat: true, desc: "Slide by slide: title, bullets, what to say", opts: { count: 10 },
+      body: (c, o) => [`Plan a presentation for ${c.what} with about ${o.count} slides.`, "Give me a slide-by-slide outline: a title and 2 or 3 bullets per slide, plus one or two sentences of what to say out loud. Keep the text on slides short."] },
+    { id: "qa", label: "Questions they'll ask", out: "questions", desc: "Likely audience questions with answers, to practice out loud", opts: { count: 10, level: "mixed" },
+      body: (c, o) => [`Write the ${o.count} questions my audience or professor is most likely to ask after ${c.what}.`, extra(LEVEL[o.level], "Answer each the way I should say it out loud: short and confident.")] },
   ] },
   { id: "application", label: "Job or internship", prompts: [
     { id: "resume", label: "Tailor my resume", out: "note", desc: "Bullets rewritten for this posting, nothing invented",
       body: c => [`Rewrite my resume bullet points to fit ${c.m.title}, using the posting's keywords where they're true for me. Don't invent experience.`, "The job posting: [paste it]", "My resume: [paste or attach]"] },
-    { id: "interview", label: "Interview practice", out: "questions", desc: "Behavioral and technical questions with strong answers",
-      body: c => [`Write 12 interview questions I'm likely to get for ${c.m.title}: behavioral, technical and about the company.`, "For each answer, give a strong example answer I can adapt, using the STAR format for the behavioral ones."] },
-    { id: "oa", label: "Assessment practice", out: "questions", desc: "Problems like the online assessment, with solutions",
-      body: c => [`Write 8 practice problems like the online assessment for ${c.m.title} usually has, easy to hard.`, "Answers should explain the approach and its time complexity, not just the result."] },
+    { id: "interview", label: "Interview practice", out: "questions", desc: "Behavioral and technical questions with strong answers", opts: { count: 12, level: "mixed" },
+      body: (c, o) => [`Write ${o.count} interview questions I'm likely to get for ${c.m.title}: behavioral, technical and about the company.`, extra(LEVEL[o.level], "For each answer, give a strong example answer I can adapt, using the STAR format for the behavioral ones.")] },
+    { id: "oa", label: "Assessment practice", out: "questions", desc: "Problems like the online assessment, with solutions", opts: { count: 8, level: "mixed" },
+      body: (c, o) => [`Write ${o.count} practice problems like the online assessment for ${c.m.title} usually has.`, extra(LEVEL[o.level], "Answers should explain the approach and its time complexity, not just the result.")] },
     { id: "cover", label: "Cover letter draft", out: "note", desc: "A short draft in your voice to edit",
       body: c => [`Draft a short cover letter for ${c.m.title}: 3 paragraphs, specific about why this company and what I bring. Use only what's in my resume.`, "The job posting: [paste it]", "My resume: [paste or attach]"] },
   ] },
   { id: "any", label: "For anything", prompts: [
-    { id: "summary", label: "Summarize my material", out: "guide", mat: true, desc: "Main ideas and what's likely to be graded",
-      body: c => [`Summarize my material for ${c.what}: the main ideas, the details that matter, and anything that looks like it'll be tested or graded.`] },
+    { id: "explain", label: "Explain it simply", out: "guide", desc: "Intuition first, then the real version, then a check", opts: { length: "normal" },
+      body: (c, o) => [`Explain ${c.topic} like a good tutor would to someone who's lost: the intuition first, then the formal version, then a small example.`, extra(LENGTH[o.length], "End with 3 questions I should be able to answer if I really get it, with answers.")] },
     { id: "clean", label: "Clean up my notes", out: "guide", desc: "Messy notes into a clean doc, with gaps filled",
       body: c => [`Turn my notes for ${c.what} into a clean, organized doc: fix mistakes, fill gaps, add headings. Mark anything you added that wasn't in my notes with (added).`, "My notes: [paste them]"] },
-    { id: "explain", label: "Explain it simply", out: "guide", desc: "Intuition first, then the real version, then a check",
-      body: c => [`Explain ${c.topic} like a good tutor would to someone who's lost: the intuition first, then the formal version, then a small example.`, "End with 3 questions I should be able to answer if I really get it, with answers."] },
-    { id: "step", label: "Plan this step", out: "guide", desc: "A checklist to get this step done",
-      body: c => [`Help me get this done: ${c.step ? c.step.title : c.m.title}${c.step ? ` (part of ${c.what})` : ""}. Make it a short checklist, say what a good result looks like, and list the common mistakes.`] },
-    { id: "missing", label: "What am I missing?", out: "note", desc: "What you're likely forgetting, and what to do first",
-      body: c => [`I'm working on ${c.what}, due ${c.when}. Here's where I am: [what you've done so far].`, "What am I most likely forgetting, and what should I do first with the time I have?"] },
   ] },
 ];
 const GUESS = [["exam", /\b(exam|midterm|final|quiz|test)\b/i], ["paper", /\b(paper|essay|report|writing|reflection)\b/i], ["presentation", /\b(presentation|slides|pitch|speech)\b/i],
@@ -151,17 +186,19 @@ const FORMAT = {
   note: "Format it in markdown: # headings, - bullets, **bold** for anything important. " + LATEX,
   questions: 'Number every question (1. 2. 3.). After the last question, put a heading "## Answers" and answer each one with the same number, with a one-line reason. ' + LATEX,
 };
-/** The full text of prompt p for context c. With file, Claude is asked for a file by that name (the Prompts app files it when it comes back). */
-export function buildPrompt(p, c, { file = "" } = {}) {
+/** The full text of prompt p for context c. With file, Claude is asked for a file by that name (the Prompts app files it when it comes back).
+    opts: the picked options (see optionsFor); left out, the prompt's defaults. */
+export function buildPrompt(p, c, { file = "", opts = null } = {}) {
+  const o = opts || optionsFor(p, c);
   const intro = c.exam ? `I'm a college student studying for ${c.what}, which is ${c.when}.` : `I'm a college student working on ${c.what}, due ${c.when}.`;
   const lines = [intro];
-  if (c.step && !["shaky", "plan"].includes(p.id)) lines.push(`Right now I'm on this step: ${c.step.title}.`);
-  if (c.exam && c.topics.length && !["shaky"].includes(p.id) && !c.step) lines.push(`Topics on the exam: ${c.topics.join("; ")}.`);
+  if (c.step && p.id !== "shaky") lines.push(`Right now I'm on this step: ${c.step.title}.`);
+  if (c.exam && c.topics.length && p.id !== "shaky" && !c.step && !o.units) lines.push(`Topics on the exam: ${c.topics.join("; ")}.`);
   if (c.step && c.step.rating === "shaky") lines.push(`I rated ${c.topic} as shaky, so don't skip the basics.`);
   if (p.mat && c.files.length) lines.push(`I'm attaching my class materials (${andList(c.files)}). Base your answer on them and match how my class does things.`);
   else if (p.mat) lines.push("If I attach slides, notes or the assignment, base your answer on them and match how my class does things.");
-  lines.push("", ...p.body(c), "", FORMAT[p.out]);
-  lines.push(`No tables.${c.math ? " Write math as plain text (x^2, sqrt(x), (a+b)/c, f(g(x))), not LaTeX." : ""}${c.code && p.out !== "questions" ? " Put code in ``` blocks." : ""}`);
+  lines.push("", ...p.body(c, o), "", FORMAT[p.out]);
+  if (c.code) lines.push("Put code in ``` blocks.");
   lines.push(file
     ? `Give it to me as a downloadable markdown file named ${file}. Put only the document itself in the file, no intro or sign-off.`
     : "Reply with only the document itself, no intro or sign-off, so I can save it straight into my notes.");
@@ -214,11 +251,13 @@ export function openPrompts(root, { m, step, docs, att, toast, save, onSaved }) 
         : `<details class="pr-g"><summary>${esc(g.label)}<span>${g.prompts.length}</span></summary><div class="pr-list">${g.prompts.map(row).join("")}</div></details>`).join("")}
       <a class="pr-all" href="#prompts">${svg("sparkles")}All prompts and your own in the Prompts app</a>`;
   }
+  let o = {};
   function drawOne(p) {
-    cur = p; run = null;
-    const file = fileFor(p, c), text = buildPrompt(p, c, { file }), blanks = (text.match(/\[[^\]]+\]/g) || []).length;
+    cur = p; run = null; o = optionsFor(p, c);
+    const file = fileFor(p, c), text = buildPrompt(p, c, { file, opts: o }), blanks = (text.match(/\[[^\]]+\]/g) || []).length;
     sheet.innerHTML = `<div class="pr-h"><button class="icon-btn" data-back aria-label="All prompts">${svg("chevronLeft")}</button><h2>${esc(p.label)}</h2><button class="icon-btn" data-x aria-label="Close">${svg("x")}</button></div>
       <span class="pr-hint">For ${esc(c.step ? `${c.topic} · ${c.m.title}` : c.m.title)}${blanks ? `. Fill in the part${blanks === 1 ? "" : "s"} in [brackets] in Claude` : ""}${p.mat && c.files.length ? `, and attach ${esc(andList(c.files))}` : ""}.</span>
+      ${optionsHtml(p, o, c)}
       <textarea class="field pr-text" aria-label="Prompt" spellcheck="false">${esc(text)}</textarea>
       <div class="pr-acts"><button class="pill-btn secondary" data-copy>${svg("copy")}Copy</button><button class="pill-btn" data-go>${svg("sparkles")}Make it in Claude</button></div>
       <button class="pr-drop" data-pick><span class="pr-file${p.out === "questions" ? " q" : ""}">MD</span><span class="grow"><b>Drop ${esc(file)} here</b><span>Claude makes it, you drop it here, it's saved as ${esc(p.out === "questions" ? "practice questions" : `a ${OUT[p.out].toLowerCase()}`)}</span></span>${svg("fileUp")}</button>
@@ -252,6 +291,14 @@ export function openPrompts(root, { m, step, docs, att, toast, save, onSaved }) 
     const b = e.target.closest("[data-p]");
     if (b) { drawOne(GROUPS.flatMap(g => g.prompts).find(p => p.id === b.dataset.p)); return; }
     const ta = sheet.querySelector(".pr-text");
+    const ob = e.target.closest("[data-opt], [data-unit]");
+    if (ob && cur) {
+      if (!pickOption(o, ob)) return;
+      rememberOptions(cur, o);
+      for (const x of ob.parentElement.children) x.setAttribute("aria-pressed", String(x.dataset.unit != null ? o.units.includes(x.dataset.unit) : o[x.dataset.opt] === (typeof o[x.dataset.opt] === "number" ? +x.dataset.v : x.dataset.v)));
+      ta.value = buildPrompt(cur, c, { file: fileFor(cur, c), opts: o });
+      return;
+    }
     if (e.target.closest("[data-copy]")) { const ok = await copyText(ta.value); if (toast) toast(ok ? "Prompt copied" : "Couldn't copy. Select the text instead."); return; }
     if (e.target.closest("[data-go]")) {
       await copyText(ta.value);

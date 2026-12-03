@@ -279,16 +279,19 @@ async function doImport(course) {
     const add = brk.filter(b => !have.has(ymd(b.from))).map(b => ({ id: uid(), label: b.label, from: b.from, to: b.to || b.from }));
     if (add.length) await store.put("schedule", "semester", { ...sem, breaks: [...(sem.breaks || []), ...add] });
   }
-  // weights → the course in Schedule
-  if (course && r.weights.length) {
+  // weights and topics → the course in Schedule (topics become exam units in Milestones)
+  const topics = r.topics || [];
+  if (course && (r.weights.length || topics.length)) {
     const raw = await store.get("courses", course.id);
-    if (raw) await store.put("courses", course.id, { ...raw, weights: r.weights.map(w => ({ label: w.label, pct: w.pct })), weightsFrom: { by: "syllabus", at: Date.now() } });
+    if (raw) await store.put("courses", course.id, { ...raw,
+      ...(r.weights.length ? { weights: r.weights.map(w => ({ label: w.label, pct: w.pct })), weightsFrom: { by: "syllabus", at: Date.now() } } : {}),
+      ...(topics.length ? { topics: topics.map(t => ({ title: t.title, date: t.date })) } : {}) });
   }
   setStep(4);
   const saved = course && r.weights.length;
   $("#sy-main").innerHTML = `<div class="ak-card sy-done"><span class="ak-dot">${appIcon("deadlines")}</span>
     <b>Imported ${picked.length} deadline${picked.length === 1 ? "" : "s"}${brk.length ? ` and ${brk.length} break${brk.length === 1 ? "" : "s"}` : ""}</b>
-    <span class="ap-hint">They're in Deadlines, tagged “Syllabus”, and reminders will pick them up.${saved ? ` Grading weights are saved on ${esc(course.code)}.` : ""}</span>
+    <span class="ap-hint">They're in Deadlines, tagged “Syllabus”, and reminders will pick them up.${saved ? ` Grading weights are saved on ${esc(course.code)}.` : ""}${course && topics.length ? ` ${topics.length} class topic${topics.length === 1 ? "" : "s"} are ready as exam units in Milestones.` : ""}</span>
     <div class="sy-done-acts"><a class="ak-solid" href="#deadlines">Open Deadlines</a>${saved ? `<a class="ak-ghost" href="#grades/${encodeURIComponent(course.id)}">Open Grades</a>` : ""}<button class="ak-ghost" id="sy-another">Scan another</button></div></div>`;
   $("#sy-another").onclick = () => { state = { course: "", text: "", fileName: "", pages: 0, semStart: state.semStart, result: null, sel: 0 }; renderStart(); };
   ctx0.toast(`Imported ${picked.length} from the syllabus`);

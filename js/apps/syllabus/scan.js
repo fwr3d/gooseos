@@ -3,7 +3,8 @@
 // Works offline with patterns and keywords; nothing leaves the device.
 //
 // scanSyllabus(text, { now, semesterStart, meetings }) →
-//   { items: [{ type, title, due, timeKnown, line }], breaks: [{ label, from, to, line }], weights: [{ label, pct }] }
+//   { items: [{ type, title, due, timeKnown, line }], breaks: [{ label, from, to, line }], weights: [{ label, pct }],
+//     topics: [{ title, date }] }   dated lines that aren't due dates ("Mar 3: Recursion"), for exam units
 
 const MONTHS = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
 const MONTH_RE = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?";
@@ -137,7 +138,7 @@ const DEFAULT_TITLES = { exam: "Exam", quiz: "Quiz", project: "Project", present
 
 export function scanSyllabus(text, { now = Date.now(), semesterStart = null, meetings = [] } = {}) {
   const ctx = { now, semesterStart };
-  const items = [], breaks = [], weights = [];
+  const items = [], breaks = [], weights = [], topics = [];
   // lines, and bullet- or pipe-separated parts of a line ("Feb 10 Hashing • PA2 due Feb 17")
   const lines = String(text || "").replace(/\r/g, "").split(/\n/)
     .flatMap(l => l.split(/\s+[•▪◦●|]\s+|\s*;\s+/))
@@ -160,7 +161,11 @@ export function scanSyllabus(text, { now = Date.now(), semesterStart = null, mee
     if (!dates.length) continue;
     const type = (TYPES.find(([, re]) => re.test(line)) || [null])[0];
     const isDue = DUE_WORD.test(line);
-    if (!type && !isDue) continue;                // a topic line like "Mar 3: Recursion", not a deadline
+    if (!type && !isDue) {                        // a topic line like "Mar 3: Recursion", not a deadline
+      const title = cleanTitle(line, dates).replace(/^[,;:\s]+|[,;:\s]+$/g, "");
+      if (title.length >= 3 && /[a-z]{3}/i.test(title) && !topics.some(x => x.title.toLowerCase() === title.toLowerCase())) topics.push({ title, date: dates[0].start });
+      continue;
+    }
 
     if (type === "break") {
       const d = dates[0];
@@ -210,7 +215,8 @@ export function scanSyllabus(text, { now = Date.now(), semesterStart = null, mee
   }
   items.sort((a, b) => a.due - b.due);
   breaks.sort((a, b) => a.from - b.from);
-  return { items, breaks, weights };
+  topics.sort((a, b) => a.date - b.date);
+  return { items, breaks, weights, topics: topics.slice(0, 80) };
 }
 
 /** Rough "same thing" check: shared words after dropping filler. */

@@ -72,8 +72,26 @@
 .pa .pa-target{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--k-muted);white-space:nowrap}
 .pa .pa-target select{flex:1;min-width:0;height:38px;padding:0 12px;font:500 14px var(--k-sans);color:var(--k-ink);max-width:340px}
 .pa a.ak-ghost{text-decoration:none}
-.pa .pa-shelves{columns:2 380px;column-gap:16px}
-.pa .pa-shelves>.ak-card{break-inside:avoid;margin-bottom:16px}
+/* Library: a list on the left, the picked prompt on the right */
+.pa .pa-lib{display:grid;grid-template-columns:minmax(260px,360px) minmax(0,1fr);gap:16px;align-items:start;margin-top:14px}
+.pa .pa-libl{display:flex;flex-direction:column;gap:18px;padding:16px 10px}
+.pa .pa-shelf{display:flex;flex-direction:column;gap:2px}
+.pa .pa-shelf h5{display:flex;justify-content:space-between;margin:0 8px 6px;font:600 12px var(--k-sans);color:var(--k-muted);letter-spacing:.02em;text-transform:uppercase}
+.pa .pa-shelf h5 span{color:var(--k-faint);font-weight:500}
+.pa .pa-li{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:10px 8px;border:0;border-radius:12px;background:none;color:var(--k-ink);font:inherit;cursor:pointer}
+.pa .pa-li:hover{background:var(--k-surf)}
+.pa .pa-li[aria-current="true"]{background:var(--k-chip)}
+.pa .pa-li .grow{min-width:0;display:flex;flex-direction:column;gap:2px}
+.pa .pa-li .grow b{font-weight:600;font-size:14px}
+.pa .pa-li .grow span{font-size:12.5px;color:var(--k-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pa .pa-libr{position:sticky;top:12px;display:flex;flex-direction:column;gap:12px}
+.pa .pa-lr-h{display:flex;align-items:center;gap:12px}
+.pa .pa-lr-h .grow{display:flex;flex-direction:column;gap:2px}
+.pa .pa-lr-h b{font:600 18px var(--k-sans)}
+.pa .pa-lr-h span{font-size:13px;color:var(--k-muted)}
+.pa .pa-lr-d{margin:0;font-size:14px;line-height:1.5}
+.pa .pa-lr-f{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+@media (max-width:720px){.pa .pa-lib{grid-template-columns:1fr}.pa .pa-libr{display:none}}
 
 /* yours */
 .pa .pa-editor label,.pa .pa-lab{display:flex;flex-direction:column;gap:6px;font-size:12.5px;color:var(--k-faint)}
