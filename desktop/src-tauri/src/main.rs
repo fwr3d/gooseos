@@ -5,7 +5,11 @@ use tauri::{Url, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
 
 // The app is the live site, so every deploy reaches desktop users right away.
-const APP_URL: &str = "https://gooseos-theta.vercel.app/";
+// The site's home page is the download page; the app itself lives at /app.html.
+const APP_URL: &str = "https://gooseos-theta.vercel.app/app.html";
+
+// Lets app.html know it is inside the desktop app (browsers get sent to the download page).
+const DESKTOP_FLAG: &str = "window.__GOOSE_DESKTOP__ = true;";
 
 fn main() {
     tauri::Builder::default()
@@ -20,6 +24,7 @@ fn main() {
                 .inner_size(1280.0, 820.0)
                 .min_inner_size(420.0, 600.0)
                 .center()
+                .initialization_script(DESKTOP_FLAG)
                 // GooseOS pages stay in the window; links to other sites open in the normal browser.
                 .on_navigation(move |to| {
                     let inside = match to.scheme() {

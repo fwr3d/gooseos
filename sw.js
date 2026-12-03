@@ -1,7 +1,7 @@
 // Keeps GooseOS's files on the device so it opens without internet.
 // Change VERSION whenever you publish an update (2.7 -> 2.8, and so on);
 // installed copies then show "An update is ready" and reload into the new version.
-const VERSION = "6.5";
+const VERSION = "6.6";
 const SHELL = `shell-${VERSION}`;
 const FONTS = "fonts";
 // Python for the Code app. Keep this in step with the version in js/apps/code/py-worker.js.
@@ -9,9 +9,7 @@ const PYODIDE_PATH = "/pyodide/v0.29.3/";
 const PYODIDE = "pyodide-v0.29.3";
 
 const FILES = [
-  "./",
-  "index.html",
-  "manifest.webmanifest",
+  "app.html",
   "css/styles.css",
   "js/main.js",
   "js/store.js",
@@ -123,7 +121,7 @@ self.addEventListener("notificationclick", event => {
       return;
     }
     const q = action === "open" ? "" : `?na=${encodeURIComponent(action)}&nk=${encodeURIComponent(data.key || "")}`;
-    await self.clients.openWindow(new URL(`./${q}${action === "open" ? data.open || "" : ""}`, self.registration.scope).href);
+    await self.clients.openWindow(new URL(`./app.html${q}${action === "open" ? data.open || "" : ""}`, self.registration.scope).href);
   })());
 });
 
@@ -160,11 +158,12 @@ self.addEventListener("fetch", event => {
   if (url.origin !== self.location.origin) return; // sync requests etc. go straight to the network
   if (url.pathname.startsWith("/api/")) return;    // Brightspace relay: always live, never saved
 
-  // Opening the app: always serve the home screen page.
+  // Opening the app: always serve the home screen page. Other pages (the download page) stay live.
   if (req.mode === "navigate") {
+    if (url.pathname !== "/app.html") return;
     event.respondWith((async () => {
       if (isLocal) { try { return await fetch(req); } catch (e) { /* fall through to cache */ } }
-      const cached = await (await caches.open(SHELL)).match("index.html");
+      const cached = await (await caches.open(SHELL)).match("app.html");
       return cached || fetch(req);
     })());
     return;

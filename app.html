@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <!-- GooseOS only runs inside the Windows app. Browsers go to the download page. -->
+  <script>if (!window.__GOOSE_DESKTOP__ && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) location.replace("/");</script>
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>GooseOS</title>
+  <meta name="description" content="Your school home screen, with apps inside.">
+  <meta name="theme-color" content="#faf9f5" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1f1e1d" media="(prefers-color-scheme: dark)">
+  <script>try { var t = localStorage.getItem("theme"); if (t && t !== "paper") document.documentElement.dataset.theme = t; var i = localStorage.getItem("icons"); if (i && i !== "solid") document.documentElement.dataset.icons = i; var s = localStorage.getItem("iconset"); if (s && s !== "doodle") document.documentElement.dataset.iconset = s; } catch (e) {}</script>
+  <link rel="icon" href="icons/favicon-64.png" type="image/png" sizes="64x64">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Geist:wght@300;400;500;600&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Caveat:wght@500&display=swap">
+  <link rel="stylesheet" href="css/styles.css">
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+
+<div id="home">
+  <main class="hm">
+    <header class="hm-head">
+      <div>
+        <div class="hm-date" id="hm-date"></div>
+        <h1 class="hm-title" id="hm-title">Today</h1>
+      </div>
+      <nav class="hm-tabs" id="hm-tabs" aria-label="Pages"></nav>
+    </header>
+
+    <section class="hm-apps" id="hm-apps" aria-label="Apps"></section>
+    <section class="hm-widgets" id="hm-widgets" aria-label="Widgets"></section>
+
+    <div class="install surface" id="install" hidden>
+      <img src="icons/apple-touch-icon.png" alt="" width="36" height="36">
+      <span id="install-text"></span>
+      <button class="pill-btn" id="install-btn" hidden>Install</button>
+      <button class="icon-btn" id="install-dismiss" aria-label="Dismiss"></button>
+    </div>
+
+    <footer class="hm-foot">
+      <div class="hm-dock" id="hm-dock">
+        <button class="hm-dk" data-quick aria-label="Search or add"><svg data-nav="search"></svg></button>
+        <button class="hm-dk" id="hm-prev" aria-label="Previous page"><svg data-nav="prev"></svg></button>
+        <span class="hm-dots" id="hm-dots" aria-hidden="true"></span>
+        <button class="hm-dk" id="hm-next" aria-label="Next page"><svg data-nav="next"></svg></button>
+        <button class="hm-dk" data-open="settings" aria-label="Settings"><svg data-nav="settings"></svg></button>
+      </div>
+    </footer>
+  </main>
+</div>
+
+<div id="views"></div>
+
+<div class="sheet-back" id="sheet" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <div class="sheet-h"><h2 id="sheet-title">Settings</h2><button class="icon-btn" id="sheet-close" aria-label="Close"></button></div>
+    <div id="sheet-body"></div>
+  </div>
+</div>
+
+<noscript>GooseOS needs JavaScript turned on.</noscript>
+</body>
+</html>

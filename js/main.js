@@ -148,7 +148,7 @@ document.addEventListener("click", e => {
   const b = e.target.closest("[data-hidden-open]");
   if (b) { closeSheet(); openedFromHome = true; location.hash = b.dataset.hiddenOpen; }
 });
-/* ---------- themes: saved on this device, applied before the page draws (see index.html) ---------- */
+/* ---------- themes: saved on this device, applied before the page draws (see app.html) ---------- */
 const THEMES = [
   ["paper", "Paper", ["#e8890c", "#378add", "#e24b4a"]],
   ["slate", "Slate", ["#14928a", "#2f6fd6", "#5b5bd6"]],
