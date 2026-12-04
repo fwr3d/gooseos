@@ -1,10 +1,20 @@
-// Registration: plan next semester's classes. Your degree requirements live in one list (pasted once,
-// checked off as you take them). Draft next semester with section times and see clashes, missing
-// prerequisites and your credit load before your window opens. Reminders ping you when registration
-// opens and before the last day to drop.
+// Registration: plan next semester's classes. Your degree requirements live in one list (Claude reads
+// your degree audit into it, or you paste a list by hand; then you check classes off as you take them).
+// Draft next semester with section times and see clashes, missing prerequisites and your credit load
+// before your window opens. Reminders ping you when registration opens and before the last day to drop.
+//
+// The block Claude sends back for a degree audit (see auditPrompt):
+//   GOOSEOS DEGREE
+//   degree: Computer Science, BS
+//   total: 120
+//   group: CS core
+//   CS 18000 | Problem Solving and O-O Programming | 4 | done
+//   CS 25100 | Data Structures | 3 | todo | CS 18200, CS 24000
+//   - | Humanities elective | 3 | todo        (a slot with no class picked yet: its name is used as its code)
 //
 // Saved items (app "registration"):
-//   "r-…": a requirement { code: "CS 25100", name, credits, group: "CS core", prereqs: ["CS 18200"], done, order, term }
+//   "r-…": a requirement { code: "CS 25100", name, credits, group: "CS core", prereqs: ["CS 18200"], done, taking, order, term }
+//          taking = in progress this semester, per the audit (a class in Schedule counts too)
 //          order = its place in the list (pasted lists keep their order; groups show in first-seen order)
 //          term = a semester after next you plan to take it ("Spring 2028"), or "" / missing
 //          (next semester's classes live in "plan" instead; changing the plan's term pulls in the ones set for it)
@@ -14,7 +24,7 @@
 // A class in Schedule that isn't checked off counts as "taking now": it meets prerequisites for next term.
 import * as store from "../../store.js";
 import { svg } from "../../icons.js";
-import { kit, appBar, label, ask, popMenu } from "../kit.js";
+import { kit, appBar, label, ask, popMenu, openOutside } from "../kit.js";
 import { loadCourses, fmtTime } from "../schedule/schedule.js";
 
 const APP = "registration", PLAN = "plan", D = 864e5;
@@ -98,6 +108,66 @@ export function parseList(text) {
   return out;
 }
 
+/* ---------- degree audit, read by Claude ---------- */
+/** The prompt you paste your audit under. Claude answers with the GOOSEOS DEGREE block (top of file). */
+export function auditPrompt() {
+  return [
+    "Below is my degree audit (pasted text or screenshots). Turn it into the full list of what my degree requires, then answer with only this block, in a code block, and nothing else:",
+    "",
+    "GOOSEOS DEGREE",
+    "degree: <major and degree>",
+    "total: <credits needed to graduate>",
+    "group: <requirement group, like Major core or Gen ed>",
+    "<course code> | <course name> | <credits> | <done, taking or todo> | <prerequisites, or leave empty>",
+    "group: <next group>",
+    "<course code> | <course name> | <credits> | <done, taking or todo> |",
+    "",
+    "Rules:",
+    "- One line per class. Write each course code exactly as the audit does, like CS 25100 or MUS Z201.",
+    "- done = finished with credit, including transfer and AP credit. taking = in progress this semester. todo = everything else.",
+    "- A requirement where I pick from a list, or an elective with no class picked yet, is one line with - as the code and the slot as the name, like: - | Humanities elective | 3 | todo |. If a class I took already fills it, write that class instead.",
+    "- Include free electives as slots too, so the credits add up to the total.",
+    "- Prerequisites: only codes of other classes on this list that must come first, comma separated. Leave it empty if the audit doesn't say and you aren't sure.",
+    "- Keep the audit's groups and order. Use 4 to 10 groups.",
+    "",
+    "My degree audit:",
+    "",
+  ].join("\n");
+}
+
+/** Read Claude's answer. Fences, bullets and blank lines are fine. -> { degree, total, list } or null without the header */
+export function parseAudit(text) {
+  const t = String(text || "");
+  if (!/gooseos\s+degree/i.test(t)) return null;
+  const list = [], seen = new Set();
+  let group = "", degree = "", total = 0;
+  for (const raw of t.split(/\r?\n/)) {
+    const l = raw.trim().replace(/^[-•*]\s+(?=\S.*\|)/, "");
+    if (!l || /^`{3}/.test(l) || /^gooseos\s+degree$/i.test(l)) continue;
+    let m;
+    if ((m = l.match(/^degree\s*:\s*(.+)$/i))) { degree = m[1].trim(); continue; }
+    if ((m = l.match(/^total\s*:\s*(\d+(?:\.\d+)?)/i))) { total = +m[1]; continue; }
+    if ((m = l.match(/^group\s*:\s*(.+)$/i))) { group = m[1].trim(); continue; }
+    const p = l.split("|").map(s => s.trim());
+    if (p.length < 3) continue;
+    const [rawCode, rawName = "", cr = "", status = "", pre = ""] = p;
+    const slot = !rawCode || /^[-–—]+$/.test(rawCode);
+    const code = slot ? rawName : cleanCode(rawCode) || rawCode;
+    if (!code || seen.has(norm(code))) continue;
+    seen.add(norm(code));
+    const st = status.toLowerCase();
+    list.push({
+      code, name: slot ? "" : rawName, credits: Math.max(0, parseFloat(cr) || 0), group,
+      prereqs: codesIn(pre.toUpperCase()).filter(c => norm(c) !== norm(code)),
+      done: /^(done|complete|completed|taken|passed|transfer)/.test(st), taking: /^(taking|in progress|ip|current|enrolled)/.test(st),
+    });
+  }
+  // if the lines don't add up to the degree, the rest goes in one slot so the totals match the audit
+  const sum = list.reduce((n, r) => n + r.credits, 0);
+  if (total && sum < total) list.push({ code: "Other credits", name: "", credits: total - sum, group: "Electives", prereqs: [], done: false, taking: false });
+  return { degree, total, list };
+}
+
 /* ---------- data ---------- */
 async function loadReqs() {
   return (await store.list(APP)).filter(r => r.id.startsWith("r-") && r.data && r.data.code)
@@ -118,7 +188,7 @@ async function takingNow() {
 /** Where every requirement stands, and what each drafted class still needs. */
 function analyze(reqs, plan, taking) {
   const done = new Set(reqs.filter(r => r.done).map(r => norm(r.code)));
-  const now = new Set(taking.map(norm).filter(c => !done.has(c)));
+  const now = new Set([...taking, ...reqs.filter(r => r.taking).map(r => r.code)].map(norm).filter(c => !done.has(c)));
   const planned = new Set(plan.courses.map(c => norm(c.code)));
   const byCode = new Map(reqs.map(r => [norm(r.code), r]));
   const met = c => done.has(norm(c)) || now.has(norm(c));
@@ -367,9 +437,9 @@ function laterCard(road) {
 /** Before any requirements: where "Still needed" goes, asking for the degree audit. */
 function pasteCard() {
   return `<section class="rg-side">${label("Still needed")}<div class="ap-card rg-needs rg-ask">
-    <b>Paste your degree audit</b>
-    <span>Then this shows what's left, and the top shows how far along you are and when you graduate.</span>
-    <div class="rg-req-acts"><button class="ak-solid" id="rg-paste">${svg("fileText")}Paste a list</button><button class="ak-ghost" id="rg-add-req">${svg("plus")}Add one</button></div>
+    <b>Add your degree audit</b>
+    <span>Claude reads it for you. Then this shows what's left, and the top shows how far along you are and when you graduate.</span>
+    <div class="rg-req-acts"><button class="ak-solid" id="rg-paste">${svg("fileText")}Add my audit</button><button class="ak-ghost" id="rg-add-req">${svg("plus")}Add one</button></div>
   </div></section>`;
 }
 
@@ -405,7 +475,7 @@ function reqsCard(reqs, a) {
   if (!reqs.length) return `<section class="ak-card rg-reqs">
     ${label("Degree requirements")}
     <div class="ap-empty"><b>Paste your degree plan</b>Copy the class list from your degree audit or plan of study. One class per line works best.</div>
-    <div class="rg-req-acts"><button class="ak-solid" id="rg-paste">${svg("fileText")}Paste a list</button><button class="ak-ghost" id="rg-add-req">${svg("plus")}Add one</button></div>
+    <div class="rg-req-acts"><button class="ak-solid" id="rg-paste">${svg("fileText")}Add my audit</button><button class="ak-ghost" id="rg-add-req">${svg("plus")}Add one</button></div>
   </section>`;
   const counts = { all: reqs.length, ready: 0, todo: 0, done: 0 };
   for (const r of reqs) { const s = a.reqStates.get(r.id).state; if (s === "ready") counts.ready++; if (s !== "done") counts.todo++; else counts.done++; }
@@ -528,7 +598,7 @@ function wire(reqs, p, road) {
   const add = $("#rg-add-req"); if (add) add.onclick = () => reqSheet(null);
   const more = $("#rg-req-more");
   if (more) more.onclick = () => popMenu(more, [
-    { label: "Paste more classes", icon: "fileText", run: pasteSheet },
+    { label: "Update from my audit", icon: "fileText", run: pasteSheet },
     { label: "Add a class", icon: "plus", run: () => reqSheet(null) },
     { label: "Delete every requirement", icon: "trash2", danger: true, run: async () => {
       if (!(await ask("Delete your requirements?", `All ${reqs.length} classes on the list go away. Your plan for next semester stays.`))) return;
@@ -606,7 +676,7 @@ async function termSheet(name) {
   sheet(`<h2>${esc(name)}</h2>
     <p class="ap-hint">Check the classes you'd take this semester.${others ? ` ${plural(others, "class")} set for other semesters aren't shown.` : ""}</p>
     ${pick.length ? `<div class="rg-picks">${pick.map(row).join("")}</div>` : reqs.length ? `<div class="ap-empty"><b>Nothing left to plan</b>Every class on your list is done, in progress or set for a semester.</div>`
-      : `<div class="ap-empty"><b>Paste your degree audit first</b>Then you can pick classes for ${esc(name)} here.</div>`}
+      : `<div class="ap-empty"><b>Add your degree audit first</b>Then you can pick classes for ${esc(name)} here.</div>`}
     <div class="acts"><span class="ap-hint" data-sum></span><span class="rg-acts-r"><button type="button" class="pill-btn secondary" data-cancel>Cancel</button><button class="pill-btn">Save</button></span></div>`,
   async f => {
     const on = new Set([...f.querySelectorAll("[name=pick]:checked")].map(x => x.value));
@@ -625,19 +695,30 @@ async function termSheet(name) {
 
 async function pasteSheet() {
   const reqs = await loadReqs();
-  sheet(`<h2>Paste your degree plan</h2>
-    <p class="ap-hint">Copy the class list from your degree audit or plan of study. A line without a course code starts a group. Mark finished classes with an x at the start.</p>
-    <textarea class="field rg-paste" name="text" rows="10" spellcheck="false" placeholder="CS core
-x CS 18000 Problem Solving and OOP (4)
-CS 18200 Foundations of CS (3) prereq CS 18000
-CS 25100 Data Structures (3) prereq CS 18200, CS 24000
-
-Math
-x MA 16100 Calculus I (5)
-MA 26100 Multivariate Calculus (4) prereq MA 16200"></textarea>
+  sheet(`<h2>Your degree audit</h2>
+    <ol class="rg-steps">
+      <li><span><b>Open your degree audit.</b> At most schools it's called Degree Works, in your student portal. Select everything and copy it, or take screenshots.</span></li>
+      <li><span><b>Have Claude read it.</b> This copies a prompt and opens Claude. Paste your audit under the prompt and send.</span>
+        <button type="button" class="ak-ghost" data-claude>${svg("copy")}Copy prompt and open Claude</button></li>
+      <li><span><b>Paste Claude's answer here.</b> It starts with GOOSEOS DEGREE.</span></li>
+    </ol>
+    <textarea class="field rg-paste" name="text" rows="8" spellcheck="false" placeholder="GOOSEOS DEGREE
+degree: Computer Science, BS
+total: 120
+group: CS core
+CS 18000 | Problem Solving and O-O Programming | 4 | done
+CS 25100 | Data Structures | 3 | todo | CS 18200"></textarea>
     <div class="rg-preview" data-preview></div>
     <div class="acts"><span></span><span class="rg-acts-r"><button type="button" class="pill-btn secondary" data-cancel>Cancel</button><button class="pill-btn" data-go disabled>Add classes</button></span></div>`,
   async f => {
+    const audit = parseAudit(f.text.value);
+    if (audit) {
+      if (!audit.list.length) return false;
+      await importAudit(reqs, audit);
+      if (ctx0 && ctx0.toast) ctx0.toast(`${plural(audit.list.length, "requirement")} from your audit.`);
+      return;
+    }
+    // no GOOSEOS DEGREE block: read it as a plain list, one class per line
     const got = parseList(f.text.value), have = new Map(reqs.map(r => [norm(r.code), r]));
     if (!got.length) return false;
     let order = nextOrder(reqs);
@@ -652,16 +733,45 @@ MA 26100 Multivariate Calculus (4) prereq MA 16200"></textarea>
   },
   f => {
     const prev = f.querySelector("[data-preview]"), go = f.querySelector("[data-go]");
+    const rows = got => `<div class="rg-prev-list">${got.slice(0, 60).map(g => `<span class="${g.done ? "done" : ""}"><b>${esc(g.code)}</b>${g.name ? ` ${esc(g.name)}` : ""}<em>${[g.group, credits(g.credits), g.taking ? "taking now" : "", g.prereqs.length ? `after ${g.prereqs.join(", ")}` : ""].filter(Boolean).map(esc).join(" · ")}</em></span>`).join("")}</div>`;
     const update = () => {
+      const audit = parseAudit(f.text.value);
+      if (audit) {
+        const l = audit.list, cr = l.reduce((n, r) => n + r.credits, 0), doneCr = l.filter(r => r.done).reduce((n, r) => n + r.credits, 0);
+        go.disabled = !l.length;
+        go.textContent = l.length ? (reqs.length ? "Replace my list" : `Add ${plural(l.length, "requirement")}`) : "Add classes";
+        prev.innerHTML = l.length ? `<span>${esc(audit.degree || "Your degree")}: ${plural(l.length, "requirement")}, ${credits(cr)}. ${credits(doneCr)} done, ${l.filter(r => r.taking).length} in progress.${reqs.length ? ` This replaces the ${plural(reqs.length, "class")} on your list now. Semesters you picked for a class stay.` : ""}</span>${rows(l)}`
+          : `<span class="ap-err">That has the header but no classes. Paste Claude's whole answer.</span>`;
+        return;
+      }
       const got = parseList(f.text.value), have = new Set(reqs.map(r => norm(r.code)));
       go.disabled = !got.length;
       go.textContent = got.length ? `Add ${plural(got.length, "class")}` : "Add classes";
       const fresh = got.filter(g => !have.has(norm(g.code))).length;
-      prev.innerHTML = got.length ? `<span>${plural(got.length, "class")} found${fresh < got.length ? ` (${got.length - fresh} already on your list)` : ""}, ${got.filter(g => g.done).length} done, ${got.filter(g => g.prereqs.length).length} with prerequisites.</span>
-        <div class="rg-prev-list">${got.slice(0, 40).map(g => `<span class="${g.done ? "done" : ""}"><b>${esc(g.code)}</b>${g.name ? ` ${esc(g.name)}` : ""}<em>${[g.group, credits(g.credits), g.prereqs.length ? `after ${g.prereqs.join(", ")}` : ""].filter(Boolean).map(esc).join(" · ")}</em></span>`).join("")}</div>` : "";
+      prev.innerHTML = got.length ? `<span>${plural(got.length, "class")} found${fresh < got.length ? ` (${got.length - fresh} already on your list)` : ""}, ${got.filter(g => g.done).length} done, ${got.filter(g => g.prereqs.length).length} with prerequisites. For the cleanest list, use Claude's answer instead.</span>${rows(got)}` : "";
     };
     f.text.addEventListener("input", update);
+    f.querySelector("[data-claude]").onclick = async () => {
+      const [{ copyText }, { claudeUrl }] = await Promise.all([import("../milestones/workspace.js"), import("../milestones/prompts.js")]);
+      const prompt = auditPrompt(), ok = await copyText(prompt);
+      openOutside(claudeUrl(prompt));
+      if (ctx0 && ctx0.toast) ctx0.toast(ok ? "Prompt copied. Paste your audit under it in Claude." : "Couldn't copy the prompt.");
+      f.text.focus();
+    };
   });
+}
+
+/** Swap the requirements list for the audit's. Classes on both keep their id and any semester you picked. */
+async function importAudit(reqs, audit) {
+  const have = new Map(reqs.map(r => [norm(r.code), r])), keep = new Set();
+  let order = 0;
+  for (const g of audit.list) {
+    const old = have.get(norm(g.code)), id = old ? old.id : `r-${uid()}`;
+    keep.add(id);
+    await store.put(APP, id, { ...g, prereqs: g.prereqs.length ? g.prereqs : old ? old.prereqs : [], order: order++,
+      term: old && old.term && !g.done && !g.taking ? old.term : "" });
+  }
+  for (const r of reqs) if (!keep.has(r.id)) await store.remove(APP, r.id);
 }
 
 async function courseSheet(id) {

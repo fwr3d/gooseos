@@ -161,6 +161,9 @@ const THEMES = [
   ["forest", "Forest", ["#2f7a3a", "#c27a22", "#b5523b"]],
   ["mono", "Mono", ["#2c2c2a", "#888780", "#f1efe8"]],
 ];
+// light or dark: saved on this device, applied by the script in app.html's head
+const MODES = [["auto", "Match Windows"], ["light", "Light"], ["dark", "Dark"]];
+const currentMode = () => (window.gooseMode ? window.gooseMode.get() : "auto");
 function currentTheme() { try { return localStorage.getItem("theme") || "paper"; } catch (e) { return "paper"; } }
 function setTheme(k) {
   if (k === "paper") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = k;
@@ -197,11 +200,17 @@ async function drawSettings() {
   $("#sheet-title").textContent = "Settings";
   $("#sheet-body").innerHTML = `
     <div class="group-h">Sync</div><div class="group" id="st-sync-group">${syncRowHtml()}</div>
+    <div class="group-h">Light or dark</div><div class="group"><div class="theme-pick mode-pick" id="st-mode">${MODES.map(([k, name]) => `<button type="button" data-mode-pick="${k}" aria-pressed="${k === currentMode()}">${name}</button>`).join("")}</div></div>
     <div class="group-h">Theme</div><div class="group"><div class="theme-pick" id="st-theme">${THEMES.map(([k, name, sw]) => `<button type="button" data-theme-pick="${k}" aria-pressed="${k === currentTheme()}"><span class="sw">${sw.map(c => `<i style="background:${c}"></i>`).join("")}</span>${name}</button>`).join("")}</div></div>
     ${hiddenRows()}
     <div class="group-h">About</div>
     <div class="group"><div class="row"><img src="icons/apple-touch-icon.png" alt="" width="30" height="30" style="border-radius:8px"><div class="grow"><div class="t">GooseOS</div><div class="s">Your school home screen. Some icons are based on <a href="https://lucide.dev" target="_blank" rel="noopener">Lucide</a>.</div></div></div></div>`;
   wireSync();
+  $("#st-mode").onclick = e => {
+    const b = e.target.closest("[data-mode-pick]"); if (!b || !window.gooseMode) return;
+    window.gooseMode.set(b.dataset.modePick);
+    $("#st-mode").querySelectorAll("[data-mode-pick]").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+  };
   $("#st-theme").onclick = e => {
     const b = e.target.closest("[data-theme-pick]"); if (!b) return;
     setTheme(b.dataset.themePick);

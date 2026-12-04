@@ -149,7 +149,12 @@
 @media (max-width:640px){.rg .rg-req .ak-chip{display:none}}
 
 /* sheets */
-.rg .rg-sheet{width:min(520px,100%)}
+.rg .rg-sheet{width:min(560px,100%)}
+.rg .rg-steps{margin:0;padding:0 0 0 20px;display:flex;flex-direction:column;gap:12px;font-size:14px;line-height:1.45;color:var(--k-muted)}
+.rg .rg-steps li{padding-left:4px}
+.rg .rg-steps li>span{display:block}
+.rg .rg-steps b{font-weight:500;color:var(--k-ink)}
+.rg .rg-steps .ak-ghost{margin-top:8px}
 .rg .rg-two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .rg .rg-acts-r{display:flex;gap:8px;margin-left:auto}
 .rg .rg-paste{font:13px/1.5 var(--k-mono);resize:vertical;min-height:180px}

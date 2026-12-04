@@ -409,6 +409,8 @@ body:has(.view:not([hidden]):not([data-app="whiteboard"]):not([data-app="syllabu
 .theme-pick button{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 4px 8px;border-radius:16px;border:1px solid var(--line);background:transparent;color:var(--ink);font-size:12.5px}
 .theme-pick button[aria-pressed="true"]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
 .theme-pick .sw{display:flex;gap:3px}
+.mode-pick{grid-template-columns:repeat(3,minmax(0,1fr))}
+.mode-pick button{padding:10px 4px;font-size:13px}
 .theme-pick .sw i{width:14px;height:14px;border-radius:4px;box-shadow:inset 0 0 0 1px var(--line)}
 
 /* ---------- full-screen viewer (files and notes) ---------- */

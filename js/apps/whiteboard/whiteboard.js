@@ -1283,6 +1283,7 @@ async function mount(el, ctx) {
   });
   document.addEventListener("keyup", e => { if (e.code === "Space" && spaceDown) { spaceDown = false; setTool(tool); } });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => redraw());
+  window.addEventListener("goose-mode", () => redraw());   // Light / Dark picked in Settings
 
   // boards changed on another device
   ctx.store.onChange(async ch => {
