@@ -25,6 +25,7 @@ import transfer from "./transfer/transfer.js";
 import pdf from "./pdf/pdf.js";
 import code from "./code/code.js";
 import prompts from "./prompts/prompts.js";
+import registration from "./registration/registration.js";
 
 export default [
   today,
@@ -41,4 +42,5 @@ export default [
   pdf,
   code,
   prompts,
+  registration,
 ];

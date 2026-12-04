@@ -115,10 +115,11 @@ export const GLYPHS = {
   code: { a: "M18 13l3 3-8 8 8 8-3 3L7 24zM30 13l-3 3 8 8-8 8 3 3 11-11z", b: "M26.5 9h4l-9 30h-4z" },
   whiteboard: { a: "M6 9h36v26H6zM9.5 12.5v19h29v-19zM14.5 35h3.5l-3 7h-3.5zM30 35h3.5l3 7H33z", b: "M13 27l7-7 5 5 9-9 2.2 2.2L25 29.4l-5-5-4.8 4.8z" },
   prompts: { a: "M22 9Q24.6 23.4 39 26Q24.6 28.6 22 43Q19.4 28.6 5 26Q19.4 23.4 22 9Z", b: "M37 4Q38 9 43 10Q38 11 37 16Q36 11 31 10Q36 9 37 4Z" },
+  registration: { a: "M24 8L45 17L24 26L3 17ZM12 23l12 5.2 12-5.2v8c0 4-5.4 7-12 7s-12-3-12-7z", b: "M40 18.7h2.6v12.3h-2.6zM39 31h4.6l1 6h-6.6z" },
   settings: { a: "M8 14h32v3.5H8zM8 30.5h32V34H8z", b: "M18 9.75a6 6 0 1 0 0 12a6 6 0 1 0 0-12zM30 26.25a6 6 0 1 0 0 12a6 6 0 1 0 0-12z" },
 };
 /** Each app's data color: due orange, class blue, money green, plans purple, tools ink. */
-export const KIND = { today: "blue", deadlines: "orange", milestones: "purple", schedule: "blue", syllabus: "blue", reminders: "purple", wallet: "green", reset: "purple", grades: "ink", transfer: "ink", pdf: "ink", code: "ink", whiteboard: "ink", prompts: "purple", settings: "ink" };
+export const KIND = { today: "blue", deadlines: "orange", milestones: "purple", schedule: "blue", syllabus: "blue", reminders: "purple", wallet: "green", reset: "purple", grades: "ink", transfer: "ink", pdf: "ink", code: "ink", whiteboard: "ink", prompts: "purple", registration: "blue", settings: "ink" };
 const RING = 2 * Math.PI * 51;
 /** The round home icon. ring: 0..1 progress (or null for none), urgent: switch to the Cutout look. */
 export function appIcon(id, { ring = null, urgent = false, size = "" } = {}) {
