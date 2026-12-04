@@ -10,10 +10,15 @@
 //   group: CS core
 //   CS 18000 | Problem Solving and O-O Programming | 4 | done
 //   CS 25100 | Data Structures | 3 | todo | CS 18200, CS 24000
-//   - | Humanities elective | 3 | todo        (a slot with no class picked yet: its name is used as its code)
+//   - | Track requirement 1 | 3 | todo | | CS 35200 Compilers; CS 35400 Operating Systems
+//     (a slot: a requirement you pick a class for. Until you pick, its name is used as its code.)
+//   prerequisites with "or": "CS 18200, MA 16100 or MA 16500" (any one of the "or" classes is enough)
 //
 // Saved items (app "registration"):
-//   "r-…": a requirement { code: "CS 25100", name, credits, group: "CS core", prereqs: ["CS 18200"], done, taking, order, term }
+//   "r-…": a requirement { code: "CS 25100", name, credits, group: "CS core", prereqs: ["CS 18200", "MA 16100 or MA 16500"],
+//          done, taking, order, term, slot, options }
+//          slot = the requirement this fills ("Track requirement 1"), options = [{ code, name }] that can fill it;
+//          picking one sets code/name to it (code === slot means nothing picked yet)
 //          taking = in progress this semester, per the audit (a class in Schedule counts too)
 //          order = its place in the list (pasted lists keep their order; groups show in first-seen order)
 //          term = a semester after next you plan to take it ("Spring 2028"), or "" / missing
@@ -69,6 +74,22 @@ export function cleanCode(s) {
   return null;
 }
 const codesIn = s => { const out = []; CODE.lastIndex = 0; let m; const t = String(s || ""); while ((m = CODE.exec(t))) if (!NOT_CODE.test(m[1])) out.push(`${m[1]} ${m[2]}`); return out; };
+/**
+ * Prerequisites: "CS 18200, MA 16100 or MA 16500" -> ["CS 18200", "MA 16100 or MA 16500"].
+ * Each entry must be met; an entry with "or" is met by any one of its classes. `self` (the class itself) is left out.
+ */
+export function prereqsIn(s, self = "") {
+  const out = [];
+  for (const part of String(s || "").toUpperCase().split(/[,;]|\bAND\b/)) {
+    const codes = [...new Set(codesIn(part))].filter(c => norm(c) !== norm(self));
+    if (!codes.length) continue;
+    if (/\bOR\b|\//.test(part)) out.push(codes.join(" or "));
+    else out.push(...codes);
+  }
+  return [...new Set(out)];
+}
+/** "MA 16100 or MA 16500" -> ["MA 16100", "MA 16500"] */
+const choices = p => String(p).split(/\s+or\s+/i);
 
 /**
  * A pasted degree plan or checklist -> requirements. One class per line; a line with no course code
@@ -102,7 +123,7 @@ export function parseList(text) {
       .replace(/\((\d+(?:\.\d)?)[^)]*\)/g, "").replace(/\b\d(?:\.\d)?\s*(?:cr\.?|credits?|credit hours?|hrs?)\b/ig, "")
       .replace(/\b(done|taken|completed)\b/ig, "")
       .replace(/^[\s:\-–—,.]+|[\s:\-–—,.(]+$/g, "").replace(/\s{2,}/g, " ");
-    const prereqs = codesIn(tail.toUpperCase()).filter(c => norm(c) !== norm(code));
+    const prereqs = prereqsIn(tail.replace(/^\s*(pre-?req(uisite)?s?|requires?|after)\b\s*:?/i, ""), code);
     out.push({ code, name, credits: cr ? +cr[1] : 3, group, prereqs: [...new Set(prereqs)], done });
   }
   return out;
@@ -119,15 +140,17 @@ export function auditPrompt() {
     "total: <credits needed to graduate>",
     "group: <requirement group, like Major core or Gen ed>",
     "<course code> | <course name> | <credits> | <done, taking or todo> | <prerequisites, or leave empty>",
+    "- | <requirement name> | <credits> | todo | | <class that fills it>; <class that fills it>; ...",
     "group: <next group>",
     "<course code> | <course name> | <credits> | <done, taking or todo> |",
     "",
     "Rules:",
     "- One line per class. Write each course code exactly as the audit does, like CS 25100 or MUS Z201.",
     "- done = finished with credit, including transfer and AP credit. taking = in progress this semester. todo = everything else.",
-    "- A requirement where I pick from a list, or an elective with no class picked yet, is one line with - as the code and the slot as the name, like: - | Humanities elective | 3 | todo |. If a class I took already fills it, write that class instead.",
+    "- A requirement I still have to pick a class for (like Track Requirement 1, a science elective or a gen ed area) is one line with - as the code and the requirement as the name. In the last field, list the classes that can fill it, as code and name, separated by semicolons, like: - | Track requirement 1 | 3 | todo | | CS 35200 Compilers; CS 35400 Operating Systems. Take them from the audit's \"choose from\" list. If it lists more than 20, give the 20 most common. If it gives no list, use what you know about my school, and leave the field empty only if you have no idea.",
+    "- If a class I took or am taking already fills a requirement, write that class instead of the requirement.",
     "- Include free electives as slots too, so the credits add up to the total.",
-    "- Prerequisites: only codes of other classes on this list that must come first, comma separated. Leave it empty if the audit doesn't say and you aren't sure.",
+    "- Prerequisites: only classes that must come first, comma separated. When any one of several classes works, join them with or, like: CS 18200, MA 16100 or MA 16500. Leave it empty if the audit doesn't say and you aren't sure.",
     "- Keep the audit's groups and order. Use 4 to 10 groups.",
     "",
     "My degree audit:",
@@ -150,22 +173,38 @@ export function parseAudit(text) {
     if ((m = l.match(/^group\s*:\s*(.+)$/i))) { group = m[1].trim(); continue; }
     const p = l.split("|").map(s => s.trim());
     if (p.length < 3) continue;
-    const [rawCode, rawName = "", cr = "", status = "", pre = ""] = p;
+    const [rawCode, rawName = "", cr = "", status = "", pre = "", opts = ""] = p;
     const slot = !rawCode || /^[-–—]+$/.test(rawCode);
     const code = slot ? rawName : cleanCode(rawCode) || rawCode;
     if (!code || seen.has(norm(code))) continue;
     seen.add(norm(code));
     const st = status.toLowerCase();
-    list.push({
+    const item = {
       code, name: slot ? "" : rawName, credits: Math.max(0, parseFloat(cr) || 0), group,
-      prereqs: codesIn(pre.toUpperCase()).filter(c => norm(c) !== norm(code)),
+      prereqs: prereqsIn(pre, code),
       done: /^(done|complete|completed|taken|passed|transfer)/.test(st), taking: /^(taking|in progress|ip|current|enrolled)/.test(st),
-    });
+    };
+    if (slot) { item.slot = rawName; item.options = parseOptions(opts); }
+    list.push(item);
   }
   // if the lines don't add up to the degree, the rest goes in one slot so the totals match the audit
   const sum = list.reduce((n, r) => n + r.credits, 0);
-  if (total && sum < total) list.push({ code: "Other credits", name: "", credits: total - sum, group: "Electives", prereqs: [], done: false, taking: false });
+  if (total && sum < total) list.push({ code: "Other credits", name: "", credits: total - sum, group: "Electives", prereqs: [], done: false, taking: false, slot: "Other credits", options: [] });
   return { degree, total, list };
+}
+/** "CS 35200 Compilers; CS 35400 Operating Systems" -> [{ code, name }] (commas work too when there are no semicolons) */
+export function parseOptions(s) {
+  const t = String(s || "").trim();
+  const parts = t.includes(";") ? t.split(";") : t.split(/,(?=\s*[A-Za-z]{2,5}\s?-?\s?[A-Za-z]?\d)/);
+  const out = [], seen = new Set();
+  for (const part of parts) {
+    const code = cleanCode(part);
+    if (!code || seen.has(norm(code))) continue;
+    seen.add(norm(code));
+    const name = part.replace(/\b([A-Za-z]{2,5})\s?-?\s?([A-Za-z]?\d{3,5}[A-Za-z]?)\b/, "").replace(/^[\s:\-–—,.(]+|[\s,.)]+$/g, "").trim();
+    out.push({ code, name });
+  }
+  return out;
 }
 
 /* ---------- data ---------- */
@@ -191,7 +230,7 @@ function analyze(reqs, plan, taking) {
   const now = new Set([...taking, ...reqs.filter(r => r.taking).map(r => r.code)].map(norm).filter(c => !done.has(c)));
   const planned = new Set(plan.courses.map(c => norm(c.code)));
   const byCode = new Map(reqs.map(r => [norm(r.code), r]));
-  const met = c => done.has(norm(c)) || now.has(norm(c));
+  const met = p => choices(p).some(c => done.has(norm(c)) || now.has(norm(c)));
   const state = r => {
     const k = norm(r.code);
     if (done.has(k)) return "done";
@@ -492,10 +531,14 @@ function reqsCard(reqs, a) {
         const st = a.reqStates.get(r.id), meta = STATE[st.state];
         const pre = r.prereqs.length ? (st.missing.length && st.state !== "done" && st.state !== "taking" ? `Needs ${st.missing.join(", ")}` : `After ${r.prereqs.join(", ")}`) : "";
         const canPlan = st.state === "ready" || st.state === "locked" || st.state === "later";
-        return `<div class="ap-row rg-req ${st.state}${st.state === "done" ? " done" : ""}">
+        const open = isOpenSlot(r), fills = r.slot && !open ? `Fills ${r.slot}` : "";
+        const pick = r.slot && r.options && r.options.length && st.state !== "done" && st.state !== "taking"
+          ? `<button class="ak-chip rg-pick-btn${open ? " blue" : ""}" data-pick="${esc(r.id)}">${open ? `Pick a class · ${r.options.length}` : "Change"}</button>` : "";
+        return `<div class="ap-row rg-req ${st.state}${st.state === "done" ? " done" : ""}${open ? " slot" : ""}">
           <button class="ap-check" data-toggle="${esc(r.id)}" aria-label="${st.state === "done" ? "Not done" : "Mark done"}: ${esc(r.code)}">${svg("check")}</button>
           <button class="grow rg-req-main" data-edit-req="${esc(r.id)}"><span class="t">${esc(r.code)}${r.name ? ` <span class="rg-nm">${esc(r.name)}</span>` : ""}</span>
-            <span class="s">${[credits(r.credits || 0), pre].filter(Boolean).map(esc).join(" · ")}</span></button>
+            <span class="s">${[credits(r.credits || 0), fills, open && !pick ? "Any class that counts" : "", pre].filter(Boolean).map(esc).join(" · ")}</span></button>
+          ${pick}
           ${st.state === "later" ? `<span class="ak-chip">${esc(shortTerm(r.term))}</span>` : meta.chip ? `<span class="ak-chip ${meta.tone}">${meta.chip}</span>` : ""}
           ${canPlan ? `<button class="ak-circle rg-plan-btn" data-plan="${esc(r.id)}" aria-label="Plan ${esc(r.code)} for a semester" title="Plan it">${svg("plus")}</button>` : ""}
         </div>`;
@@ -531,9 +574,14 @@ async function render() {
   wire(reqs, p, road);
 }
 
+/** A requirement you still have to pick a class for. */
+const isOpenSlot = r => !!r.slot && norm(r.code) === norm(r.slot);
+
 /** Where a requirement can go: next semester, a later one you've laid out, or one you type. */
 function planMenu(btn, r, p, road) {
-  const items = [{ label: `Next semester${p.term ? ` (${p.term})` : ""}`, icon: "plus", run: () => planNext(r) }];
+  const items = [];
+  if (isOpenSlot(r) && r.options && r.options.length) items.push({ label: "Pick a class first…", icon: "check", run: () => pickSheet(r.id) });
+  items.push({ label: `Next semester${p.term ? ` (${p.term})` : ""}`, icon: "plus", run: () => planNext(r) });
   for (const t of road.terms.slice(0, 5)) if (!sameTerm(t.name, r.term || "")) items.push({ label: t.name, icon: "calendar", run: () => setTerm(r, t.name) });
   if (r.term) items.push({ label: "Not planned yet", icon: "x", run: () => setTerm(r, "") });
   items.push({ label: "Another semester…", icon: "pencil", run: () => reqSheet(r.id, true) });
@@ -585,6 +633,7 @@ function wire(reqs, p, road) {
     planMenu(e.currentTarget, r, p, road);
   });
   on("[data-term]", "click", e => termSheet(e.currentTarget.dataset.term));
+  on("[data-pick]", "click", e => pickSheet(e.currentTarget.dataset.pick));
   const all = $("#rg-all");
   if (all) all.addEventListener("toggle", () => { allOpen = all.open; });
   on("[data-group]", "click", e => {
@@ -637,7 +686,7 @@ async function reqSheet(id, focusTerm) {
     <label>Credits<input class="field" name="credits" type="number" min="0" max="12" step="0.5" value="${esc(r ? r.credits : 3)}"></label></div>
     <label>Name<input class="field" name="name" value="${esc(r ? r.name : "")}" placeholder="Data Structures and Algorithms"></label>
     <label>Group<input class="field" name="group" value="${esc(r ? r.group : groups[0] || "")}" list="rg-groups" placeholder="CS core"><datalist id="rg-groups">${groups.map(g => `<option value="${esc(g)}">`).join("")}</datalist></label>
-    <label>Take after<input class="field" name="prereqs" value="${esc(r ? r.prereqs.join(", ") : "")}" placeholder="CS 18200, CS 24000"></label>
+    <label>Take after<input class="field" name="prereqs" value="${esc(r ? r.prereqs.join(", ") : "")}" placeholder="CS 18200, MA 16100 or MA 16500"></label>
     <label>Plan for<input class="field" name="term" value="${esc(r && r.term || "")}" list="rg-terms" placeholder="A semester after next, like ${esc(terms[1] || "Spring 2028")}" ${focusTerm ? "autofocus" : ""}><datalist id="rg-terms">${terms.map(t => `<option value="${esc(t)}">`).join("")}</datalist></label>
     <p class="ap-err" data-err></p>
     <div class="acts">${r ? `<button type="button" class="pill-btn danger" data-del>Delete</button>` : "<span></span>"}<span class="rg-acts-r"><button type="button" class="pill-btn secondary" data-cancel>Cancel</button><button class="pill-btn">Save</button></span></div>`,
@@ -648,7 +697,9 @@ async function reqSheet(id, focusTerm) {
     let term = f.term.value.trim();
     const pt = parseTerm(term);
     if (pt) term = termName(pt);
-    const data = { code, name: f.name.value.trim(), credits: Math.max(0, +f.credits.value || 0), group: f.group.value.trim(), prereqs: codesIn(f.prereqs.value.toUpperCase()).filter(c => norm(c) !== norm(code)), done: r ? !!r.done : false, order: r && r.order != null ? r.order : nextOrder(reqs), term: "" };
+    const data = { code, name: f.name.value.trim(), credits: Math.max(0, +f.credits.value || 0), group: f.group.value.trim(), prereqs: prereqsIn(f.prereqs.value, code), done: r ? !!r.done : false, order: r && r.order != null ? r.order : nextOrder(reqs), term: "" };
+    if (r && r.taking) data.taking = true;
+    if (r && r.slot) { data.slot = r.slot; data.options = r.options || []; }
     if (term && p.term && sameTerm(term, p.term)) {   // that's next semester: it goes in the plan
       if (!p.courses.some(c => norm(c.code) === norm(code))) p.courses.push({ id: uid(), code, name: data.name, credits: data.credits, meetings: [] });
       await savePlan(p);
@@ -659,6 +710,42 @@ async function reqSheet(id, focusTerm) {
     const del = f.querySelector("[data-del]");
     if (del) del.onclick = async () => { close(); if (await ask(`Delete ${r.code}?`, "It comes off your requirements list.")) { await store.remove(APP, r.id); render(); } };
   });
+}
+
+/** Choose the class that fills a requirement slot ("Track requirement 1"), from its list or typed in. */
+async function pickSheet(id) {
+  const reqs = await loadReqs(), r = reqs.find(x => x.id === id);
+  if (!r || !r.slot) return;
+  const open = isOpenSlot(r), opts = r.options || [];
+  const taken = new Set(reqs.filter(x => x.id !== id).map(x => norm(x.code)));
+  sheet(`<h2>${esc(r.slot)}</h2>
+    <p class="ap-hint">${credits(r.credits || 0)}${r.group ? ` · ${esc(r.group)}` : ""}. Pick the class you want to take for it.</p>
+    ${opts.length ? `<div class="rg-picks">${opts.map((o, i) => `<label class="rg-pick"><input type="radio" name="opt" value="${i}" ${!open && norm(o.code) === norm(r.code) ? "checked" : ""}>
+      <span class="grow"><b>${esc(o.code)}${o.name ? ` <span class="rg-nm">${esc(o.name)}</span>` : ""}</b>${taken.has(norm(o.code)) ? `<span>Already on your list</span>` : ""}</span></label>`).join("")}</div>` : ""}
+    <label>Or another class<input class="field" name="other" placeholder="CS 35200" value="${!open && !opts.some(o => norm(o.code) === norm(r.code)) ? esc(r.code) : ""}"></label>
+    <p class="ap-err" data-err></p>
+    <div class="acts">${open ? "<span></span>" : `<button type="button" class="pill-btn secondary" data-clear>Unpick</button>`}<span class="rg-acts-r"><button type="button" class="pill-btn secondary" data-cancel>Cancel</button><button class="pill-btn">Save</button></span></div>`,
+  async f => {
+    const typed = f.other.value.trim(), sel = f.querySelector("[name=opt]:checked");
+    let pickd = null;
+    if (typed) { const c = cleanCode(typed); if (!c) { f.querySelector("[data-err]").textContent = "Use a course code like CS 35200."; return false; } pickd = opts.find(o => norm(o.code) === norm(c)) || { code: c, name: "" }; }
+    else if (sel) pickd = opts[+sel.value];
+    if (!pickd) { f.querySelector("[data-err]").textContent = "Pick a class, or type one."; return false; }
+    if (taken.has(norm(pickd.code))) { f.querySelector("[data-err]").textContent = `${pickd.code} is already on your list.`; return false; }
+    await fillSlot(r, pickd.code, pickd.name);
+  },
+  (f, close) => {
+    f.addEventListener("change", e => { if (e.target.name === "opt") f.other.value = ""; });
+    const clear = f.querySelector("[data-clear]");
+    if (clear) clear.onclick = async () => { close(); await fillSlot(r, r.slot, ""); render(); };
+  });
+}
+/** Set the class a slot is filled with, and rename it in next semester's plan if it's there. */
+async function fillSlot(r, code, name) {
+  const { id, ...data } = r;
+  await store.put(APP, id, { ...data, code, name });
+  const p = await loadPlan(), c = p.courses.find(x => norm(x.code) === norm(r.code));
+  if (c) { c.code = code; c.name = name || ""; await savePlan(p); }
 }
 
 /** Pick which requirements go in a semester after next. */
@@ -764,9 +851,13 @@ CS 25100 | Data Structures | 3 | todo | CS 18200"></textarea>
 /** Swap the requirements list for the audit's. Classes on both keep their id and any semester you picked. */
 async function importAudit(reqs, audit) {
   const have = new Map(reqs.map(r => [norm(r.code), r])), keep = new Set();
+  const picked = new Map(reqs.filter(r => r.slot && !isOpenSlot(r)).map(r => [norm(r.slot), r]));   // slots you already chose a class for
+  const inAudit = new Set(audit.list.map(g => norm(g.code)));
   let order = 0;
   for (const g of audit.list) {
-    const old = have.get(norm(g.code)), id = old ? old.id : `r-${uid()}`;
+    const was = g.slot && picked.get(norm(g.slot));
+    if (was && !g.done && !g.taking && !inAudit.has(norm(was.code))) { g.code = was.code; g.name = was.name; }
+    const old = have.get(norm(g.code)), id = old && !keep.has(old.id) ? old.id : `r-${uid()}`;
     keep.add(id);
     await store.put(APP, id, { ...g, prereqs: g.prereqs.length ? g.prereqs : old ? old.prereqs : [], order: order++,
       term: old && old.term && !g.done && !g.taking ? old.term : "" });

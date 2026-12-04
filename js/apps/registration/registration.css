@@ -155,6 +155,8 @@
 .rg .rg-steps li>span{display:block}
 .rg .rg-steps b{font-weight:500;color:var(--k-ink)}
 .rg .rg-steps .ak-ghost{margin-top:8px}
+.rg .rg-pick-btn{border:0;cursor:pointer;white-space:nowrap;font-size:12px}
+.rg .rg-req.slot .rg-req-main .t{color:var(--k-muted)}
 .rg .rg-two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .rg .rg-acts-r{display:flex;gap:8px;margin-left:auto}
 .rg .rg-paste{font:13px/1.5 var(--k-mono);resize:vertical;min-height:180px}
