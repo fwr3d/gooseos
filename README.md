@@ -7,239 +7,177 @@
 
 <br><br>
 
-<a href="https://github.com/fwr3d/gooseos/releases/latest/download/GooseOS-Setup.exe"><img alt="Download for Windows" src="https://img.shields.io/badge/Download_for_Windows-121214?style=for-the-badge&logo=windows&logoColor=white"></a>
-&nbsp;
-<a href="https://gooseos-theta.vercel.app"><img alt="Website" src="https://img.shields.io/badge/Website-7d55d0?style=for-the-badge&logo=vercel&logoColor=white"></a>
+<a href="https://gooseos-theta.vercel.app"><img alt="Download for Windows" src="https://img.shields.io/badge/Download_for_Windows-121214?style=for-the-badge&logo=windows&logoColor=white"></a>
 
-<br>
-
-<img alt="Latest release" src="https://img.shields.io/github/v/release/fwr3d/gooseos?style=flat-square&color=2f62e8&label=release">
-<img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-2f62e8?style=flat-square">
-<img alt="Vanilla JS" src="https://img.shields.io/badge/vanilla-JS-e8582a?style=flat-square&logo=javascript&logoColor=white">
-<img alt="No build step" src="https://img.shields.io/badge/build_step-none-23915a?style=flat-square">
-<img alt="Offline first" src="https://img.shields.io/badge/offline-first-23915a?style=flat-square">
-<img alt="Tauri 2" src="https://img.shields.io/badge/Tauri-2-7d55d0?style=flat-square&logo=tauri&logoColor=white">
-<img alt="Supabase" src="https://img.shields.io/badge/sync-Supabase-121214?style=flat-square&logo=supabase&logoColor=3ecf8e">
-
-<br>
-
-**[Apps](#-fourteen-apps-one-home-screen)** · **[How they connect](#-the-apps-talk-to-each-other)** · **[Under the hood](#-under-the-hood)** · **[Run it yourself](#-run-it-yourself)**
+<sub>Windows 10 and 11 &nbsp;·&nbsp; About 1 MB &nbsp;·&nbsp; Free</sub>
 
 </div>
 
 <br>
 
-> College runs on seven websites, three calendars, a notes app and a budget you keep in your head.
-> **GooseOS puts all of it on one home screen**, with small apps that already know your classes, your deadlines and your week.
+GooseOS is a home screen for college. Your classes, due dates, study plans, notes, money and files each get a small app, and the apps share what they know. Add a class once and it shows up everywhere it matters.
+
+It works offline. You only need internet to sign in and to keep more than one PC in sync.
 
 <br>
 
-## ✦ Why it's different
+## Contents
 
-<table>
-<tr>
-<td width="33%" valign="top">
-
-### 🧩 Apps that talk
-Scan a syllabus once and the due dates land in **Deadlines**, the no-class days in **Schedule**, the grading weights in **Grades** and the class topics in your exam plans. Nothing gets typed twice.
-
-</td>
-<td width="33%" valign="top">
-
-### ⚡ Instant and offline
-Everything lives on your device first, so every screen opens immediately, with or without Wi-Fi. When you're online it quietly syncs between your laptop and your phone.
-
-</td>
-<td width="33%" valign="top">
-
-### 🪶 Tiny on purpose
-A **1 MB** Windows installer. No framework, no bundler, no build step: plain HTML, CSS and JavaScript modules, about 19,000 lines of it.
-
-</td>
-</tr>
-<tr>
-<td valign="top">
-
-### 🎯 Plans that move
-Milestones breaks an exam into one study step per unit and spreads the steps over your free evenings, after your last class. Miss one and it rolls forward on its own.
-
-</td>
-<td valign="top">
-
-### 🔔 Reminders that nag
-Reminders get more frequent as a due time gets closer, and they don't stop until it's done. They stay quiet while you're in class and overnight.
-
-</td>
-<td valign="top">
-
-### 🔒 Your data stays yours
-Syllabus scanning runs on your device. Wallet needs no bank login. Sync is one table, protected by row-level security.
-
-</td>
-</tr>
-</table>
+- [Install](#install)
+- [Set up your semester](#set-up-your-semester)
+- [Everyday use](#everyday-use)
+- [The apps](#the-apps)
+- [Tips](#tips)
+- [Questions](#questions)
 
 <br>
 
-## ◐ Fourteen apps, one home screen
+## Install
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/readme/apps-dark.svg">
-  <img alt="All fourteen GooseOS apps" src=".github/readme/apps-light.svg" width="100%">
-</picture>
+1. Go to **[gooseos-theta.vercel.app](https://gooseos-theta.vercel.app)** and click **Download for Windows**.
+2. Open **GooseOS-Setup.exe**.
+3. If Windows shows a blue "Windows protected your PC" box, click **More info**, then **Run anyway**. This shows up for new apps that aren't widely downloaded yet.
+4. GooseOS opens when the install finishes. You'll find it in the Start menu from then on.
+
+Updates install themselves. There's nothing to download again.
 
 <br>
 
-| | App | What it does |
+## Set up your semester
+
+This takes about ten minutes, and you only do it once.
+
+### 1. Make an account
+
+Click **Settings** (the right-most button in the dock at the bottom), then **Make account and sign in**. Your account keeps your stuff backed up and lets you use GooseOS on more than one PC.
+
+### 2. Add your classes
+
+Open **Schedule** and add each class in one line, like this:
+
+```
+CS 18000 MWF 9:30-10:20 LWSN B151
+```
+
+Add labs and recitations the same way. Your classes then show on Today, and reminders stay quiet while you're in one.
+
+### 3. Scan your syllabi
+
+Open **Syllabus Scanner** and paste in a syllabus, or drop in the PDF. Check what it found, then import it. One scan fills in:
+
+- every exam and assignment date in **Deadlines**
+- breaks and no-class days in **Schedule**
+- grading weights in **Grades**
+- class topics, which **Milestones** uses to plan your exam studying
+
+### 4. Connect Brightspace
+
+Open **Deadlines**. The first time, a card at the top asks for your Brightspace link (if you skipped it, use **Connect Brightspace** in the ⋯ menu). To get the link, go to Brightspace:
+
+1. Open **Calendar**.
+2. Click **Subscribe** in the top right.
+3. Pick **All Courses** and copy the link.
+
+Paste the link into GooseOS and click **Connect**. New assignments show up on their own from then on.
+
+### 5. Put your deadlines on your phone (optional)
+
+Open **Reminders** and click **Make my calendar link**. Add that link to your phone's calendar app as a subscribed calendar, and your due dates appear there too.
+
+### 6. Pick how hard reminders push
+
+In **Reminders**, choose **chill**, **normal** or **relentless**, and set your quiet hours. Reminders come more often as something gets close to due, and stop once you check it off.
+
+<br>
+
+## Everyday use
+
+### See your day
+
+Open **Today**. It shows your classes, what's due, and anything overdue. After 8 PM it switches to tomorrow.
+
+### Add something fast
+
+Click the magnifier in the dock (**Search or add**) and type it the way you'd say it:
+
+```
+cs proj 3 due fri 11:59
+```
+
+GooseOS figures out the class, the date and the time.
+
+### Plan for an exam
+
+1. Open **Milestones** and click **New milestone**, then choose **Exam**.
+2. Pick the class and the date.
+3. Add the units, one per line, or click **From the syllabus** to fill them in from your scanned syllabus.
+
+You get one study step per unit, spread over your free evenings before the exam. Miss a day and the step moves forward on its own. To change the units later, open the plan's menu and choose **Split into units**.
+
+### Take notes in class
+
+Open **Whiteboard** during class and it goes straight to that class's page for today. Write, draw, add shapes and slides. Every lecture gets its own page.
+
+### Study with AI
+
+1. Open **Prompts**, pick one of your milestones, then pick a prompt, like a practice quiz or a study guide.
+2. Set the options, such as which units, how many questions and how hard.
+3. Click **Make it**. An AI chat opens with the prompt already typed in.
+4. The chat gives you a file back. Drop that file onto GooseOS and it opens as a study guide or a quiz you can take.
+
+The prompt already knows your class, your topics, and what you've struggled with, so you don't have to explain any of it.
+
+### Reset on Sundays
+
+Open **Weekly Reset** once a week. In about five minutes you go over what's due, what fell behind, pick three must-dos for the week, and leave a note for Monday.
+
+<br>
+
+## The apps
+
+| | App | What it's for |
 |:-:|---|---|
-| <img src=".github/readme/icons/today.svg" width="40"> | **Today** | Your day on one screen: classes, what's due, anything overdue. After 8 PM it shows tomorrow. |
-| <img src=".github/readme/icons/deadlines.svg" width="40"> | **Deadlines** | Every due date in one list. Brightspace syncs in automatically, and quick add understands `cs proj 3 due fri 11:59`. |
-| <img src=".github/readme/icons/milestones.svg" width="40"> | **Milestones** | Breaks exams, papers and projects into dated steps, with notes, study guides and a practice quiz built in. |
-| <img src=".github/readme/icons/syllabus.svg" width="40"> | **Syllabus Scanner** | Paste a syllabus or drop in the PDF. It finds exams, homework, breaks, grading weights and topics. |
-| <img src=".github/readme/icons/schedule.svg" width="40"> | **Schedule** | Your weekly classes, labs and PSOs, with a now/next widget and a page per class for quick notes. |
-| <img src=".github/readme/icons/whiteboard.svg" width="40"> | **Whiteboard** | Pen, shapes, slides and diagram blocks, and a page per lecture. Open it during class and you land on today's page. |
-| <img src=".github/readme/icons/reminders.svg" width="40"> | **Reminders** | Nags that get louder as things come due: chill, normal or relentless, per list. |
-| <img src=".github/readme/icons/wallet.svg" width="40"> | **Wallet** | A hand-logged allowance that tells you what's safe to spend today and this week. |
-| <img src=".github/readme/icons/reset.svg" width="40"> | **Weekly Reset** | A five-minute Sunday checklist: what's due, what's behind, three must-dos and a note to Monday-you. |
-| <img src=".github/readme/icons/grades.svg" width="40"> | **Grades** | Your current grade in every class and what you need on the rest for an A, B or C. |
-| <img src=".github/readme/icons/transfer.svg" width="40"> | **Transfer** | Drop a file on your laptop and it's on your phone a few seconds later. |
-| <img src=".github/readme/icons/pdf.svg" width="40"> | **PDF** | Write on a worksheet and save a filled-in copy, ready to turn in. |
-| <img src=".github/readme/icons/code.svg" width="40"> | **Code** | Python right in the app, with data files, tables and matplotlib charts. |
-| <img src=".github/readme/icons/prompts.svg" width="40"> | **Prompts** | AI prompts that already know your class, topics and weak spots. The answer comes back as a study guide or a practice quiz. |
+| <img src=".github/readme/icons/today.svg" width="36"> | **Today** | Your classes and due dates for the day |
+| <img src=".github/readme/icons/deadlines.svg" width="36"> | **Deadlines** | Every due date in one list, with Brightspace synced in |
+| <img src=".github/readme/icons/milestones.svg" width="36"> | **Milestones** | Exams, papers and projects broken into dated steps |
+| <img src=".github/readme/icons/syllabus.svg" width="36"> | **Syllabus Scanner** | Pulls dates, weights and topics out of a syllabus |
+| <img src=".github/readme/icons/schedule.svg" width="36"> | **Schedule** | Your weekly classes, with a page per class for quick notes |
+| <img src=".github/readme/icons/whiteboard.svg" width="36"> | **Whiteboard** | Handwritten notes, a page per lecture |
+| <img src=".github/readme/icons/reminders.svg" width="36"> | **Reminders** | Nudges that get more frequent as things come due |
+| <img src=".github/readme/icons/wallet.svg" width="36"> | **Wallet** | Tracks your money and shows what's safe to spend this week |
+| <img src=".github/readme/icons/reset.svg" width="36"> | **Weekly Reset** | A five-minute Sunday plan |
+| <img src=".github/readme/icons/grades.svg" width="36"> | **Grades** | Your grade in each class and what you need for an A, B or C |
+| <img src=".github/readme/icons/transfer.svg" width="36"> | **Transfer** | Moves files between your PCs |
+| <img src=".github/readme/icons/pdf.svg" width="36"> | **PDF** | Fill in a worksheet and save a copy to turn in |
+| <img src=".github/readme/icons/code.svg" width="36"> | **Code** | Run Python, with data files and charts |
+| <img src=".github/readme/icons/prompts.svg" width="36"> | **Prompts** | Study prompts that already know your class |
 
 <br>
 
-## ⇄ The apps talk to each other
+## Tips
 
-```mermaid
-flowchart LR
-    subgraph IN ["① Bring it in"]
-        SY["📄 Syllabus"]
-        BS["🔗 Brightspace"]
-        TR["⇆ Transfer"]
-    end
-    subgraph PLAN ["② Plan it"]
-        DL["⏰ Deadlines"]
-        SC["📅 Schedule"]
-        MS["🚩 Milestones"]
-        GR["📊 Grades"]
-    end
-    subgraph DO ["③ Get it done"]
-        TD["☀️ Today"]
-        RM["🔔 Reminders"]
-        PR["✦ Prompts"]
-        WB["🖊️ Whiteboard"]
-    end
-    SY --> DL & SC & GR & MS
-    BS --> DL
-    TR --> MS
-    DL --> MS
-    DL & MS --> TD & RM
-    MS <--> PR
-    MS --> WB
-```
-
-<sub>Every dated thing (deadlines, study steps, Sunday must-dos) flows into one shared agenda, which is how Today and Reminders always agree.</sub>
+- Use the arrow keys to flip between home screen pages.
+- Reminders hold off while you're in class and during quiet hours.
+- Open Schedule during class to jot a quick note on that class's page.
 
 <br>
 
-## ⚙ Under the hood
+## Questions
 
-<table>
-<tr><td><b>Front end</b></td><td>Plain HTML, CSS and JavaScript modules. No framework, no bundler, no build step.</td></tr>
-<tr><td><b>Storage</b></td><td>IndexedDB on the device, so every read is instant and works offline.</td></tr>
-<tr><td><b>Sync</b></td><td>Supabase: one <code>items</code> table with row-level security. Newest write wins, and the server stamps the time so a wrong device clock can't win.</td></tr>
-<tr><td><b>Desktop</b></td><td>A Tauri 2 shell that loads the live site, so every web deploy reaches the Windows app right away.</td></tr>
-<tr><td><b>Hosting</b></td><td>Vercel: static files plus two small functions, a calendar feed for your phone and a Brightspace calendar proxy.</td></tr>
-<tr><td><b>Offline</b></td><td>A service worker caches the whole app.</td></tr>
-<tr><td><b>In the app</b></td><td>pdf.js for reading PDFs, Pyodide for running Python, and hand-written renderers for math, tables and live function graphs.</td></tr>
-</table>
+**Does it need internet?**
+No. Everything works offline. Internet is only used to sign in and sync between PCs.
 
-<br>
+**Can I use it on more than one PC?**
+Yes. Install it on each one and sign in with the same account. Your stuff stays in sync, and you can use Transfer to move files between them.
 
-<div align="center">
+**How do I update it?**
+You don't have to. GooseOS updates itself.
 
-| 14 apps | ~19k lines | 1 MB installer | 0 build steps | 1 database table |
-|:-:|:-:|:-:|:-:|:-:|
+**Why did Windows warn me when I installed it?**
+Windows shows that warning for apps that are new and not downloaded by many people yet. Click **More info**, then **Run anyway**.
 
-</div>
+**How do I uninstall it?**
+Open Windows **Settings**, go to **Apps**, find **GooseOS** and click **Uninstall**.
 
-<br>
-
-<details>
-<summary><b>📁 Project map</b></summary>
-
-<br>
-
-```
-gooseos/
-├── index.html            download page
-├── app.html              the app shell
-├── css/styles.css        home screen and shared look
-├── js/
-│   ├── main.js           boot, routing (#app/arg), home wiring
-│   ├── home.js           home pages, icons, widgets
-│   ├── store.js          IndexedDB: list / get / put / remove
-│   ├── sync.js           sign-in and Supabase sync
-│   ├── agenda.js         dated items from every app
-│   ├── icons.js          app icons + solid two-tone UI icons
-│   └── apps/
-│       ├── index.js      the app registry and app contract
-│       ├── kit.js        shared app UI
-│       └── <app>/        one folder per app: <app>.js + <app>.css
-├── api/                  Vercel functions (calendar feed, ICS proxy)
-├── supabase/schema.sql   the one table, plus row-level security
-├── desktop/              Tauri 2 shell and installer
-└── sw.js                 offline cache
-```
-
-</details>
-
-<details>
-<summary><b>🧱 Adding an app</b></summary>
-
-<br>
-
-Every app is one folder that exports a small object, and the shell takes care of the rest:
-
-```js
-export default {
-  id: "wallet", name: "Wallet", icon: "wallet",
-  mount(el, ctx) { /* draw into el */ },
-  show(arg) { /* opened at #wallet/arg */ },
-  widget(el, ctx) { /* optional home-screen widget */ },
-  agenda() { /* optional dated items for Today and Reminders */ },
-};
-```
-
-Add it to `js/apps/index.js` and it shows up on the home screen.
-
-</details>
-
-<br>
-
-## ▶ Run it yourself
-
-```bash
-git clone https://github.com/fwr3d/gooseos.git
-cd gooseos
-node scripts/serve.mjs 5173
-```
-
-Then open **http://localhost:5173/app.html**. There's nothing to install and nothing to build.
-
-**Windows app:**
-
-```bash
-cd desktop
-npm install
-npm run build      # → desktop/release/GooseOS-Setup.exe
-```
-
-<br>
-
-<div align="center">
-
-<sub>Built by a college student, for getting through college.</sub>
-
-</div>
+**Something's broken or I have an idea.**
+[Open an issue](https://github.com/fwr3d/gooseos/issues) and describe what happened.
