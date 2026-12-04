@@ -39,6 +39,10 @@
 .rg .rg-later .grow>span{font-size:12.5px;color:var(--k-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rg .rg-later>.ic{width:16px;height:16px;color:var(--k-faint);flex:none}
 .rg .rg-need{font-size:14px;padding:10px 14px}
+.rg .rg-ask{display:flex;flex-direction:column;gap:4px;padding:16px}
+.rg .rg-ask b{font-weight:500;font-size:15px}
+.rg .rg-ask>span{font-size:13px;color:var(--k-muted);line-height:1.45}
+.rg .rg-ask .rg-req-acts{margin-top:10px}
 .rg .rg-nm{font-weight:400;color:var(--k-muted)}
 .rg .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 

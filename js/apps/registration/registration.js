@@ -194,7 +194,8 @@ function roadmap(reqs, plan, a) {
     t.list.push(r);
   }
   const left = reqs.filter(r => { const s = a.reqStates.get(r.id).state; return s === "ready" || s === "locked"; });
-  let extra = Math.ceil(left.reduce((n, r) => n + (+r.credits || 0), 0) / PER_TERM);
+  // no requirements yet: still lay out the next few semesters so there's somewhere to plan
+  let extra = reqs.length ? Math.ceil(left.reduce((n, r) => n + (+r.credits || 0), 0) / PER_TERM) : 3;
   const readable = later.filter(t => termKey(t.name) !== Infinity), odd = later.filter(t => termKey(t.name) === Infinity);
   let names = [], more = 0;
   if (termKey(plan.term) !== Infinity) {
@@ -363,6 +364,15 @@ function laterCard(road) {
   return `<section class="rg-side">${label("After that")}<div class="ap-card rg-laters">${rows}${more}</div></section>`;
 }
 
+/** Before any requirements: where "Still needed" goes, asking for the degree audit. */
+function pasteCard() {
+  return `<section class="rg-side">${label("Still needed")}<div class="ap-card rg-needs rg-ask">
+    <b>Paste your degree audit</b>
+    <span>Then this shows what's left, and the top shows how far along you are and when you graduate.</span>
+    <div class="rg-req-acts"><button class="ak-solid" id="rg-paste">${svg("fileText")}Paste a list</button><button class="ak-ghost" id="rg-add-req">${svg("plus")}Add one</button></div>
+  </div></section>`;
+}
+
 function needCard(reqs, a) {
   const groups = [];
   for (const r of reqs) {
@@ -443,9 +453,9 @@ async function render() {
   if (st) { st.textContent = statusText; st.hidden = !statusText; }
   const road = roadmap(reqs, p, a);
   const y = $(".ap-scroll").scrollTop;
-  $("#rg-body").innerHTML = `${heroCard(p, a, road)}${reqs.length ? "" : reqsCard(reqs, a)}
+  $("#rg-body").innerHTML = `${heroCard(p, a, road)}
     <div class="rg-cols"><div class="rg-left">${planCard(p, a, cl)}</div>
-    <div class="rg-right">${laterCard(road)}${reqs.length ? needCard(reqs, a) : ""}${datesCard(p, now)}</div></div>
+    <div class="rg-right">${laterCard(road)}${reqs.length ? needCard(reqs, a) : pasteCard()}${datesCard(p, now)}</div></div>
     ${reqs.length ? reqsCard(reqs, a) : ""}`;
   $(".ap-scroll").scrollTop = y;
   wire(reqs, p, road);
@@ -595,7 +605,8 @@ async function termSheet(name) {
   };
   sheet(`<h2>${esc(name)}</h2>
     <p class="ap-hint">Check the classes you'd take this semester.${others ? ` ${plural(others, "class")} set for other semesters aren't shown.` : ""}</p>
-    ${pick.length ? `<div class="rg-picks">${pick.map(row).join("")}</div>` : `<div class="ap-empty"><b>Nothing left to plan</b>Every class on your list is done, in progress or set for a semester.</div>`}
+    ${pick.length ? `<div class="rg-picks">${pick.map(row).join("")}</div>` : reqs.length ? `<div class="ap-empty"><b>Nothing left to plan</b>Every class on your list is done, in progress or set for a semester.</div>`
+      : `<div class="ap-empty"><b>Paste your degree audit first</b>Then you can pick classes for ${esc(name)} here.</div>`}
     <div class="acts"><span class="ap-hint" data-sum></span><span class="rg-acts-r"><button type="button" class="pill-btn secondary" data-cancel>Cancel</button><button class="pill-btn">Save</button></span></div>`,
   async f => {
     const on = new Set([...f.querySelectorAll("[name=pick]:checked")].map(x => x.value));
