@@ -93,7 +93,8 @@ export function popMenu(anchor, items) {
   m.innerHTML = list.map((it, i) => `<button type="button" role="menuitem" data-i="${i}" class="${it.danger ? "danger" : ""}">${it.icon ? svg(it.icon) : ""}<span>${esc(it.label)}</span></button>`).join("");
   host.appendChild(m);
   const r = anchor.getBoundingClientRect(), w = Math.max(220, m.offsetWidth);
-  m.style.top = `${Math.round(r.bottom + 8)}px`;
+  const h = m.offsetHeight, below = r.bottom + 8 + h <= window.innerHeight - 8;
+  m.style.top = `${Math.round(below || r.top - 8 - h < 8 ? r.bottom + 8 : r.top - 8 - h)}px`;   // flip up when there's no room below
   m.style.left = `${Math.round(Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w)))}px`;
   const close = () => { m.remove(); document.removeEventListener("pointerdown", out, true); document.removeEventListener("keydown", key); };
   const out = e => { if (!m.contains(e.target) && e.target !== anchor && !anchor.contains(e.target)) close(); };

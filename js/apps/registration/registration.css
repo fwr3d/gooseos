@@ -1,22 +1,64 @@
-/* Registration: next semester's plan and week grid on the left, degree requirements on the right. */
-.rg .ap-body{max-width:1180px}
-.rg .rg-cols{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:16px;align-items:start}
-.rg .rg-left,.rg .rg-right{display:flex;flex-direction:column;gap:16px;min-width:0}
+/* Registration: the degree at a glance on top, next semester big on the left, later semesters,
+   what's still needed and the dates on the right, the full requirements list folded up below. */
+.rg .ap-body{max-width:1100px}
+.rg #rg-body{display:flex;flex-direction:column;gap:20px}
+.rg .rg-cols{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);gap:16px;align-items:start}
+.rg .rg-left,.rg .rg-right{display:flex;flex-direction:column;gap:18px;min-width:0}
 @media (max-width:900px){.rg .rg-cols{grid-template-columns:1fr}}
+.rg .grow{flex:1;min-width:0}
+
+/* the big number and the semester track */
+.rg .rg-hero{display:flex;flex-direction:column;gap:14px;padding:4px 2px 0}
+.rg .rg-big{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.rg .rg-big b{font:500 56px/1 var(--k-sans);letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.rg .rg-big b span{color:var(--k-faint)}
+.rg .rg-big>span{font-size:15px;color:var(--k-muted)}
+.rg .rg-track{display:grid;gap:6px}
+.rg .rg-seg{display:flex;flex-direction:column;gap:6px;min-width:0}
+.rg .rg-bars{display:flex;gap:6px}
+.rg .rg-bars i{flex:1;height:12px;border-radius:99px;box-sizing:border-box;background:var(--k-line)}
+.rg .rg-seg span{font-size:12px;color:var(--k-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rg .rg-seg.done i{background:var(--k-ink)}
+.rg .rg-seg.now i{background:var(--k-blue)}
+.rg .rg-seg.now span{color:var(--k-blue-fg);font-weight:500}
+.rg .rg-seg.next i{background:var(--k-card);border:2px solid var(--k-blue)}
+.rg .rg-seg.next span{color:var(--k-ink);font-weight:500}
+.rg .rg-seg.later i{background:var(--k-line2)}
+@media (max-width:640px){.rg .rg-big b{font-size:44px}.rg .rg-seg span{font-size:11px}.rg .rg-bars,.rg .rg-track{gap:4px}}
+
+/* right side: after that, still needed, dates */
+.rg .rg-side{display:flex;flex-direction:column;gap:8px;min-width:0}
+.rg .rg-side>.ak-card{margin:0}
+.rg .rg-laters,.rg .rg-needs{box-shadow:none;border-radius:16px;overflow:hidden}
+.rg .rg-later,.rg .rg-need{width:100%;display:flex;align-items:center;gap:10px;padding:12px 14px;border:0;background:none;color:var(--k-ink);font:inherit;text-align:left;cursor:pointer}
+.rg .rg-later+.rg-later,.rg .rg-need+.rg-need{border-top:1px solid var(--k-line)}
+.rg .rg-later:hover,.rg .rg-need:hover{background:var(--k-surf)}
+.rg .rg-later.static{cursor:default}.rg .rg-later.static:hover{background:none}
+.rg .rg-later .grow{display:flex;flex-direction:column;gap:1px}
+.rg .rg-later b{font-weight:500}
+.rg .rg-later .grow>span{font-size:12.5px;color:var(--k-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rg .rg-later>.ic{width:16px;height:16px;color:var(--k-faint);flex:none}
+.rg .rg-need{font-size:14px;padding:10px 14px}
 .rg .rg-nm{font-weight:400;color:var(--k-muted)}
 .rg .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 
 /* next semester */
-.rg .rg-plan-h{display:flex;align-items:center;gap:12px}
-.rg .rg-term{flex:1;min-width:0;display:block}
-.rg .rg-term input{width:100%;border:0;background:none;padding:2px 0;font:500 22px var(--k-sans);letter-spacing:-.02em;color:var(--k-ink);border-bottom:1px dashed transparent;border-radius:0}
+.rg .rg-plan-h{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap}
+.rg .rg-plan-t{flex:1 1 220px;min-width:0;display:flex;flex-direction:column;gap:2px}
+.rg .rg-over{font:500 12px var(--k-sans);letter-spacing:.08em;text-transform:uppercase;color:var(--k-muted)}
+.rg .rg-reg{white-space:nowrap}
+.rg .rg-term{display:block;min-width:0}
+.rg .rg-term input{width:100%;border:0;background:none;padding:2px 0;font:500 26px var(--k-sans);letter-spacing:-.02em;color:var(--k-ink);border-bottom:1px dashed transparent;border-radius:0}
 .rg .rg-term input::placeholder{color:var(--k-faint)}
 .rg .rg-term input:hover{border-bottom-color:var(--k-line2)}
 .rg .rg-term input:focus{outline:none;border-bottom-color:var(--k-ink)}
 .rg .rg-pcs{border:1px solid var(--k-line);border-radius:16px;overflow:hidden}
-.rg .rg-pc{display:flex;align-items:center;gap:10px;padding:10px 8px 10px 12px;min-width:0}
+.rg .rg-pc{display:flex;align-items:center;gap:14px;padding:12px 8px 12px 14px;min-width:0}
 .rg .rg-pc+.rg-pc{border-top:1px solid var(--k-line)}
-.rg .rg-sw{width:10px;height:10px;border-radius:50%;flex:none}
+.rg .rg-av{width:44px;height:44px;border-radius:50%;flex:none;display:grid;place-items:center;background:var(--c);color:#fff;font:600 13px var(--k-sans);letter-spacing:.02em}
+.rg .rg-pc.warn .rg-av{background:var(--k-orange)}
+.rg .rg-pc-main>b{font-size:15px}
+@media (max-width:640px){.rg .rg-av{width:36px;height:36px;font-size:12px}.rg .rg-pc{gap:10px}}
 .rg .rg-pc-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;text-align:left;border:0;background:none;padding:0;color:inherit;font:inherit;cursor:pointer}
 .rg .rg-pc-main>b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rg .rg-pc-main:hover>b{text-decoration:underline;text-underline-offset:3px}
@@ -59,6 +101,28 @@
 .rg .rg-date.done .rg-date-t b{text-decoration:line-through;color:var(--k-muted)}
 .rg .rg-done-btn{height:36px;padding:0 12px}
 @media (max-width:640px){.rg .rg-date{grid-template-columns:1fr auto}.rg .rg-date .field{grid-column:1/-1;grid-row:2}}
+.rg .rg-right .rg-date{grid-template-columns:minmax(0,1fr) auto}
+.rg .rg-right .rg-date .field{grid-column:1/-1;grid-row:2;min-width:0}
+
+/* requirements: folded up under the roadmap */
+.rg .rg-all-h{display:flex;align-items:center;gap:12px;cursor:pointer;list-style:none}
+.rg .rg-all-h::-webkit-details-marker{display:none}
+.rg .rg-all-h .grow{display:flex;flex-direction:column;gap:2px}
+.rg .rg-all-h b{font-weight:500;font-size:16px}
+.rg .rg-all-h .grow>span{font-size:13px;color:var(--k-muted)}
+.rg .rg-all-h>.ic{width:18px;height:18px;color:var(--k-muted);flex:none;transition:transform .15s}
+.rg .rg-all[open] .rg-all-h>.ic{transform:rotate(90deg)}
+.rg .rg-all[open]{display:flex;flex-direction:column;gap:14px}
+@media (prefers-reduced-motion:reduce){.rg .rg-all-h>.ic{transition:none}}
+
+/* semester picker sheet */
+.rg .rg-picks{max-height:50vh;overflow:auto;border:1px solid var(--k-line);border-radius:14px;display:flex;flex-direction:column}
+.rg .ap-sheet .rg-pick{display:flex;flex-direction:row;align-items:flex-start;gap:12px;padding:10px 12px;cursor:pointer;font:400 14px var(--k-sans);text-transform:none;letter-spacing:0;color:var(--k-ink)}
+.rg .rg-pick+.rg-pick{border-top:1px solid var(--k-line)}
+.rg .rg-pick input{width:18px;height:18px;margin:2px 0 0;flex:none;accent-color:var(--k-ink)}
+.rg .rg-pick .grow{display:flex;flex-direction:column;gap:1px}
+.rg .rg-pick b{font-weight:500;font-size:14px}
+.rg .rg-pick .grow>span{font-size:12.5px;color:var(--k-muted)}
 
 /* requirements */
 .rg .rg-meter{position:relative;height:8px;border-radius:99px;background:var(--k-line);overflow:hidden;display:flex}

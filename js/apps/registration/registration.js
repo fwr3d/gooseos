@@ -4,8 +4,10 @@
 // opens and before the last day to drop.
 //
 // Saved items (app "registration"):
-//   "r-…": a requirement { code: "CS 25100", name, credits, group: "CS core", prereqs: ["CS 18200"], done, order }
+//   "r-…": a requirement { code: "CS 25100", name, credits, group: "CS core", prereqs: ["CS 18200"], done, order, term }
 //          order = its place in the list (pasted lists keep their order; groups show in first-seen order)
+//          term = a semester after next you plan to take it ("Spring 2028"), or "" / missing
+//          (next semester's classes live in "plan" instead; changing the plan's term pulls in the ones set for it)
 //   "plan": { term: "Fall 2027", regOpens (ms) | null, regDone, dropBy (ms, 11:59 PM that day) | null, dropDone,
 //             courses: [{ id, code, name, credits, meetings: [{ id, days: "MWF", start: "09:30", end: "10:20" }] }] }
 //   days use M T W R F S U (R = Thursday, U = Sunday), like Schedule.
@@ -126,6 +128,7 @@ function analyze(reqs, plan, taking) {
     if (now.has(k)) return "taking";
     const missing = r.prereqs.filter(p => !met(p));
     if (planned.has(k)) return missing.length ? "planned-locked" : "planned";
+    if (r.term) return "later";
     return missing.length ? "locked" : "ready";
   };
   const reqStates = new Map(reqs.map(r => [r.id, { state: state(r), missing: r.prereqs.filter(p => !met(p)) }]));
@@ -152,6 +155,70 @@ export function clashes(courses) {
     if (days && toMin(a.meeting.start) < toMin(b.meeting.end) && toMin(b.meeting.start) < toMin(a.meeting.end)) out.push({ a, b, days });
   }
   return out;
+}
+
+/* ---------- semesters ---------- */
+const SEASON = { winter: 0, spring: 1, summer: 2, fall: 3 };
+const PER_TERM = 15;   // credits a semester, for "semesters to go"
+/** "Fall 2027", "fall '27", "2027 Fall" -> { season: "fall", year: 2027 }; null when it isn't a semester. */
+export function parseTerm(s) {
+  const t = String(s || ""), m = t.match(/\b(winter|spring|summer|fall|autumn)\b/i), y = t.match(/\b(\d{4})\b/) || t.match(/(?:^|[\s'’])(\d{2})\b/);
+  if (!m || !y) return null;
+  const season = m[1].toLowerCase() === "autumn" ? "fall" : m[1].toLowerCase();
+  return { season, year: +y[1] < 100 ? 2000 + +y[1] : +y[1] };
+}
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+const termName = p => `${cap(p.season)} ${p.year}`;
+const termKey = s => { const p = parseTerm(s); return p ? p.year * 4 + SEASON[p.season] : Infinity; };
+const shortTerm = s => { const p = parseTerm(s); return p ? `${cap(p.season)} ${String(p.year).slice(2)}` : s; };
+const tinyTerm = s => { const p = parseTerm(s); return p ? `${{ winter: "Win", spring: "Spr", summer: "Sum", fall: "Fall" }[p.season]} ${String(p.year).slice(2)}` : s; };
+const sameTerm = (a, b) => norm(a) === norm(b) || (termKey(a) !== Infinity && termKey(a) === termKey(b));
+/** The regular semester after this one (summers are skipped): Fall 2027 -> Spring 2028. */
+export function termAfter(s) {
+  const p = parseTerm(s);
+  if (!p) return "";
+  return termName(p.season === "fall" ? { season: "spring", year: p.year + 1 } : p.season === "winter" ? { season: "spring", year: p.year } : { season: "fall", year: p.year });
+}
+
+/**
+ * Every semester after next, up to graduation: the ones you put classes in, plus enough empty ones
+ * (and any gaps) to fit what's left at PER_TERM credits each.
+ * -> { terms: [{ name, list, cr }], more (empty semesters when the plan's term can't be read), grad, toGo }
+ */
+function roadmap(reqs, plan, a) {
+  const later = [];
+  for (const r of reqs) {
+    if (a.reqStates.get(r.id).state !== "later") continue;
+    let t = later.find(x => sameTerm(x.name, r.term));
+    if (!t) later.push(t = { name: r.term, list: [] });
+    t.list.push(r);
+  }
+  const left = reqs.filter(r => { const s = a.reqStates.get(r.id).state; return s === "ready" || s === "locked"; });
+  let extra = Math.ceil(left.reduce((n, r) => n + (+r.credits || 0), 0) / PER_TERM);
+  const readable = later.filter(t => termKey(t.name) !== Infinity), odd = later.filter(t => termKey(t.name) === Infinity);
+  let names = [], more = 0;
+  if (termKey(plan.term) !== Infinity) {
+    const cands = [];
+    for (let t = plan.term, i = 0; i < 16; i++) cands.push(t = termAfter(t));
+    const all = [...cands, ...readable.map(t => t.name).filter(n => !cands.some(c => sameTerm(c, n)))].sort((x, y) => termKey(x) - termKey(y));
+    const lastNamed = Math.max(-Infinity, ...readable.map(t => termKey(t.name)));
+    for (const n of all) {
+      const has = readable.find(t => sameTerm(t.name, n));
+      if (has) names.push(has.name);
+      else if (extra > 0) { names.push(n); extra--; }
+      else if (termKey(n) < lastNamed) names.push(n);   // an empty gap before a planned semester
+    }
+  } else {
+    names = readable.sort((x, y) => termKey(x.name) - termKey(y.name)).map(t => t.name);
+    more = extra;
+  }
+  names.push(...odd.map(t => t.name));
+  const terms = names.map(name => {
+    const list = (later.find(t => t.name === name) || { list: [] }).list;
+    return { name, list, cr: list.reduce((n, r) => n + (+r.credits || 0), 0) };
+  });
+  const lastReadable = [...names].reverse().find(n => termKey(n) !== Infinity);
+  return { terms, more, grad: more ? "" : lastReadable || (termKey(plan.term) !== Infinity ? plan.term : ""), toGo: (plan.term || plan.courses.length ? 1 : 0) + terms.length + more };
 }
 
 /* ---------- for Today and Reminders ---------- */
@@ -203,7 +270,9 @@ const STATE = {
   "planned-locked": { chip: "In your plan", tone: "purple" },
   ready: { chip: "Can take", tone: "" },
   locked: { chip: "", tone: "" },
+  later: { chip: "", tone: "" },   // shows its semester instead
 };
+let allOpen = false;   // the full requirements list under the roadmap
 
 function weekGrid(courses, cl) {
   const used = courses.flatMap(c => (c.meetings || []).filter(m => m.days && m.start && m.end));
@@ -234,30 +303,79 @@ function planCard(p, a, cl) {
   const loadChip = !p.courses.length ? "" : a.load < FULL_TIME ? `<span class="ak-chip orange">${credits(a.load)} · under full-time</span>`
     : a.load > HEAVY ? `<span class="ak-chip orange">${credits(a.load)} · heavy load</span>` : `<span class="ak-chip">${credits(a.load)}</span>`;
   const rows = a.courses.map((c, i) => {
-    const warn = c.already ? `<span class="ak-chip orange">Already done</span>`
-      : c.takingNow ? `<span class="ak-chip orange">Taking it now</span>`
-      : c.missing.length ? `<span class="ak-chip orange">Needs ${esc(c.missing.join(", "))}</span>`
-      : c.req && c.req.prereqs.length ? `<span class="ak-chip green">Prereqs met</span>` : "";
+    const warn = c.already ? "Already done" : c.takingNow ? "You're taking it now" : c.missing.length ? `Needs ${c.missing.join(", ")} first` : "";
     const inClash = cl.some(x => x.a.course.id === c.id || x.b.course.id === c.id);
-    return `<div class="rg-pc" data-cid="${esc(c.id)}">
-      <span class="rg-sw" style="background:${COLORS[i % COLORS.length]}"></span>
-      <button class="rg-pc-main" data-edit-course="${esc(c.id)}"><b>${esc(c.code)}</b>${c.name ? ` <span class="rg-nm">${esc(c.name)}</span>` : ""}
-        <span class="rg-sub">${esc(meetLine(c) || "No section times yet")}${inClash ? ` · <em>clashes</em>` : ""}</span></button>
-      ${warn}<span class="rg-cr">${credits(c.credits || 0)}</span>
+    const sub = [c.req && c.req.group, meetLine(c) || "No section times yet"].filter(Boolean).join(" · ");
+    const abbr = (c.code.match(/^[A-Z]+/) || ["?"])[0].slice(0, 2);
+    return `<div class="rg-pc${warn ? " warn" : ""}" data-cid="${esc(c.id)}">
+      <span class="rg-av" style="--c:${COLORS[i % COLORS.length]}" aria-hidden="true">${esc(abbr)}</span>
+      <button class="rg-pc-main" data-edit-course="${esc(c.id)}"><b>${esc(c.code)}${c.name ? ` <span class="rg-nm">${esc(c.name)}</span>` : ""}</b>
+        <span class="rg-sub">${warn ? `<em>${esc(warn)}</em> · ` : ""}${esc(sub)}${inClash ? ` · <em>clashes</em>` : ""}</span></button>
+      <span class="rg-cr">${credits(c.credits || 0)}</span>
       <button class="icon-btn" data-drop-course="${esc(c.id)}" aria-label="Take ${esc(c.code)} out of the plan">${svg("x")}</button>
     </div>`;
   }).join("");
   const clashText = cl.length ? `<div class="rg-alert">${svg("triangleAlert")}<span>${cl.map(x => `${esc(x.a.course.code)} and ${esc(x.b.course.code)} overlap on ${[...x.days].map(d => DAY_SHORT[d]).join(", ")}`).filter((v, i, arr) => arr.indexOf(v) === i).join(". ")}.</span></div>` : "";
+  const reg = p.regOpens && !p.regDone ? `<span class="ak-chip orange rg-reg">${p.regOpens <= Date.now() ? "Registration is open" : `Registration ${esc(mdt(p.regOpens))}`}</span>` : "";
   return `<section class="ak-card rg-plan">
     <div class="rg-plan-h">
-      <label class="rg-term"><span class="sr">Semester</span><input id="rg-term" value="${esc(p.term)}" placeholder="Next semester (e.g. Fall 2027)" autocomplete="off"></label>
-      ${loadChip}
+      <div class="rg-plan-t">
+        <span class="rg-over">Next semester</span>
+        <label class="rg-term"><span class="sr">Semester</span><input id="rg-term" value="${esc(p.term)}" placeholder="Name it (e.g. Spring 2027)" autocomplete="off"></label>
+      </div>
+      ${reg}${loadChip}
     </div>
     ${p.courses.length ? `<div class="rg-pcs">${rows}</div>` : `<div class="ap-empty"><b>No classes yet</b>Add the ones you want from your requirements, or type any class.</div>`}
     <div class="rg-add-row"><button class="ak-ghost" id="rg-add-course">${svg("plus")}Add a class</button><span class="ap-hint">Full-time is ${FULL_TIME}+ credits.</span></div>
     ${clashText}
     ${weekGrid(p.courses, cl)}
   </section>`;
+}
+
+/** The big number and one bar per semester: done, now, next, then the rest up to graduation. */
+function heroCard(p, a, road) {
+  if (!a.total) return "";
+  const past = a.doneCr ? Math.min(8, Math.max(1, Math.round(a.doneCr / PER_TERM))) : 0;
+  const items = [];
+  if (past) items.push({ span: past, cls: "done", label: `${credits(a.doneCr)} done` });
+  if (a.nowCr) items.push({ span: 1, cls: "now", label: "Now" });
+  if (p.term || p.courses.length) items.push({ span: 1, cls: "next", label: p.term ? tinyTerm(p.term) : "Next" });
+  for (const t of road.terms) items.push({ span: 1, cls: t.list.length ? "later" : "empty", label: tinyTerm(t.name) });
+  for (let i = 0; i < road.more; i++) items.push({ span: 1, cls: "empty", label: "" });
+  const cols = items.reduce((n, x) => n + x.span, 0);
+  const line = [road.toGo ? plural(road.toGo, "semester") + " to go" : "", road.grad ? `graduate after ${esc(road.grad)}` : ""].filter(Boolean).join(" · ");
+  return `<section class="rg-hero" aria-label="Degree progress">
+    <div class="rg-big"><b>${+a.doneCr}<span>/${+a.total}</span></b><span>credits${line ? ` · ${line}` : ""}</span></div>
+    ${cols ? `<div class="rg-track" style="grid-template-columns:repeat(${cols},minmax(0,1fr))" role="img" aria-label="${esc(items.map(x => x.label).filter(Boolean).join(", "))}">
+      ${items.map(x => `<div class="rg-seg ${x.cls}" style="grid-column:span ${x.span}"><div class="rg-bars">${"<i></i>".repeat(x.span)}</div><span>${esc(x.label)}</span></div>`).join("")}
+    </div>` : ""}
+  </section>`;
+}
+
+/** Semesters after next, then what's still needed, then the dates. */
+function laterCard(road) {
+  if (!road.terms.length && !road.more) return "";
+  const rows = road.terms.map(t => `<button class="rg-later" data-term="${esc(t.name)}">
+      <span class="grow"><b>${esc(t.name)}</b><span>${t.list.length ? esc(t.list.map(r => r.code).join(", ")) : "Nothing yet"}</span></span>
+      <span class="rg-cr">${credits(t.cr)}</span>${svg("chevronRight")}
+    </button>`).join("");
+  const more = road.more ? `<div class="rg-later static"><span class="grow"><b>About ${plural(road.more, "more semester")}</b><span>Name next semester to lay them out</span></span></div>` : "";
+  return `<section class="rg-side">${label("After that")}<div class="ap-card rg-laters">${rows}${more}</div></section>`;
+}
+
+function needCard(reqs, a) {
+  const groups = [];
+  for (const r of reqs) {
+    const g = r.group || "Other";
+    let x = groups.find(y => y.name === g);
+    if (!x) groups.push(x = { name: g, left: 0, open: 0 });
+    const s = a.reqStates.get(r.id).state;
+    if (s !== "done" && s !== "taking") x.left++;
+    if (s === "ready" || s === "locked") x.open++;
+  }
+  return `<section class="rg-side">${label("Still needed")}<div class="ap-card rg-needs">
+    ${groups.map(g => `<button class="rg-need" data-group="${esc(g.name)}"><span class="grow">${esc(g.name)}</span><span class="rg-cr">${g.left ? `${g.left} left${g.open && g.open < g.left ? ` · ${g.open} not planned` : ""}` : "Done"}</span></button>`).join("")}
+  </div></section>`;
 }
 
 function datesCard(p, now) {
@@ -289,22 +407,22 @@ function reqsCard(reqs, a) {
     const list = g.list.filter(show);
     if (!list.length) return "";
     const gDone = g.list.filter(r => a.reqStates.get(r.id).state === "done").length;
-    return `<div class="rg-grp"><div class="rg-grp-h"><span>${esc(g.name)}</span><span>${gDone} of ${g.list.length}</span></div>
+    return `<div class="rg-grp" data-gname="${esc(g.name)}"><div class="rg-grp-h"><span>${esc(g.name)}</span><span>${gDone} of ${g.list.length}</span></div>
       <div class="ap-card">${list.map(r => {
         const st = a.reqStates.get(r.id), meta = STATE[st.state];
         const pre = r.prereqs.length ? (st.missing.length && st.state !== "done" && st.state !== "taking" ? `Needs ${st.missing.join(", ")}` : `After ${r.prereqs.join(", ")}`) : "";
-        const canPlan = st.state === "ready" || st.state === "locked";
+        const canPlan = st.state === "ready" || st.state === "locked" || st.state === "later";
         return `<div class="ap-row rg-req ${st.state}${st.state === "done" ? " done" : ""}">
           <button class="ap-check" data-toggle="${esc(r.id)}" aria-label="${st.state === "done" ? "Not done" : "Mark done"}: ${esc(r.code)}">${svg("check")}</button>
           <button class="grow rg-req-main" data-edit-req="${esc(r.id)}"><span class="t">${esc(r.code)}${r.name ? ` <span class="rg-nm">${esc(r.name)}</span>` : ""}</span>
             <span class="s">${[credits(r.credits || 0), pre].filter(Boolean).map(esc).join(" · ")}</span></button>
-          ${meta.chip ? `<span class="ak-chip ${meta.tone}">${meta.chip}</span>` : ""}
-          ${canPlan ? `<button class="ak-circle rg-plan-btn" data-plan="${esc(r.id)}" aria-label="Add ${esc(r.code)} to next semester" title="Add to next semester">${svg("plus")}</button>` : ""}
+          ${st.state === "later" ? `<span class="ak-chip">${esc(shortTerm(r.term))}</span>` : meta.chip ? `<span class="ak-chip ${meta.tone}">${meta.chip}</span>` : ""}
+          ${canPlan ? `<button class="ak-circle rg-plan-btn" data-plan="${esc(r.id)}" aria-label="Plan ${esc(r.code)} for a semester" title="Plan it">${svg("plus")}</button>` : ""}
         </div>`;
       }).join("")}</div></div>`;
   }).join("");
-  return `<section class="ak-card rg-reqs">
-    ${label("Degree requirements", `${credits(a.doneCr)} of ${credits(a.total)} done`)}
+  return `<details class="ak-card rg-reqs rg-all" id="rg-all"${allOpen ? " open" : ""}>
+    <summary class="rg-all-h"><span class="grow"><b>All requirements</b><span>${credits(a.doneCr)} of ${credits(a.total)} done · check off, edit or plan each class</span></span>${svg("chevronRight")}</summary>
     <div class="rg-meter" role="img" aria-label="${pct}% of credits done, ${nowPct}% in progress"><i style="width:${pct}%"></i><i class="now" style="width:${nowPct}%"></i></div>
     <div class="rg-req-acts">
       <div class="ak-tabs" role="group" aria-label="Show">${[["all", "All"], ["ready", "Can take"], ["todo", "Left"], ["done", "Done"]].map(([k, t]) => `<button data-filter="${k}" aria-pressed="${filter === k}">${t} <span class="rg-n">${counts[k]}</span></button>`).join("")}</div>
@@ -312,7 +430,7 @@ function reqsCard(reqs, a) {
       <button class="ak-circle" id="rg-req-more" aria-label="More">${svg("ellipsis")}</button>
     </div>
     ${body || `<div class="ap-empty"><b>Nothing here</b>${filter === "ready" ? "Every class left still needs something first." : "Try another filter."}</div>`}
-  </section>`;
+  </details>`;
 }
 
 async function render() {
@@ -323,16 +441,54 @@ async function render() {
   const st = $("#rg-status");
   const statusText = p.regOpens && !p.regDone ? (p.regOpens <= now ? "Registration is open" : `Opens ${inWhen(p.regOpens, now).replace("in ", "in ")}`) : p.courses.length ? `${plural(p.courses.length, "class")} planned` : "";
   if (st) { st.textContent = statusText; st.hidden = !statusText; }
+  const road = roadmap(reqs, p, a);
   const y = $(".ap-scroll").scrollTop;
-  $("#rg-body").innerHTML = `<div class="rg-cols"><div class="rg-left">${planCard(p, a, cl)}${datesCard(p, now)}</div><div class="rg-right">${reqsCard(reqs, a)}</div></div>`;
+  $("#rg-body").innerHTML = `${heroCard(p, a, road)}${reqs.length ? "" : reqsCard(reqs, a)}
+    <div class="rg-cols"><div class="rg-left">${planCard(p, a, cl)}</div>
+    <div class="rg-right">${laterCard(road)}${reqs.length ? needCard(reqs, a) : ""}${datesCard(p, now)}</div></div>
+    ${reqs.length ? reqsCard(reqs, a) : ""}`;
   $(".ap-scroll").scrollTop = y;
-  wire(reqs, p);
+  wire(reqs, p, road);
 }
 
-function wire(reqs, p) {
+/** Where a requirement can go: next semester, a later one you've laid out, or one you type. */
+function planMenu(btn, r, p, road) {
+  const items = [{ label: `Next semester${p.term ? ` (${p.term})` : ""}`, icon: "plus", run: () => planNext(r) }];
+  for (const t of road.terms.slice(0, 5)) if (!sameTerm(t.name, r.term || "")) items.push({ label: t.name, icon: "calendar", run: () => setTerm(r, t.name) });
+  if (r.term) items.push({ label: "Not planned yet", icon: "x", run: () => setTerm(r, "") });
+  items.push({ label: "Another semester…", icon: "pencil", run: () => reqSheet(r.id, true) });
+  popMenu(btn, items);
+}
+async function setTerm(r, term) {
+  const { id, ...data } = r;
+  await store.put(APP, id, { ...data, term });
+  render();
+}
+async function planNext(r) {
+  const q = await loadPlan();
+  if (!q.courses.some(c => norm(c.code) === norm(r.code))) q.courses.push({ id: uid(), code: r.code, name: r.name || "", credits: +r.credits || 3, meetings: [] });
+  await savePlan(q);
+  if (r.term) { const { id, ...data } = r; await store.put(APP, id, { ...data, term: "" }); }
+  render();
+  if (ctx0 && ctx0.toast) ctx0.toast(`${r.code} added to ${q.term || "next semester"}. Tap it to add section times.`);
+}
+
+function wire(reqs, p, road) {
   const on = (sel, ev, f) => root.querySelectorAll(sel).forEach(el => el.addEventListener(ev, f));
   const term = $("#rg-term");
-  term.onchange = async () => { const q = await loadPlan(); q.term = term.value.trim(); await savePlan(q); render(); };
+  term.onchange = async () => {
+    const q = await loadPlan(), name = term.value.trim();
+    q.term = name;
+    // classes you'd set aside for this semester move into the plan
+    const moving = name ? reqs.filter(r => r.term && !r.done && sameTerm(r.term, name)) : [];
+    for (const r of moving) {
+      if (!q.courses.some(c => norm(c.code) === norm(r.code))) q.courses.push({ id: uid(), code: r.code, name: r.name || "", credits: +r.credits || 3, meetings: [] });
+      const { id, ...data } = r;
+      await store.put(APP, id, { ...data, term: "" });
+    }
+    await savePlan(q); render();
+    if (moving.length && ctx0 && ctx0.toast) ctx0.toast(`${plural(moving.length, "class")} you set for ${name} moved into the plan.`);
+  };
   term.onkeydown = e => { if (e.key === "Enter") term.blur(); };
   $("#rg-add-course").onclick = () => courseSheet(null);
   on("[data-edit-course]", "click", e => courseSheet(e.currentTarget.dataset.editCourse));
@@ -344,12 +500,19 @@ function wire(reqs, p) {
   on("[data-filter]", "click", e => { filter = e.currentTarget.dataset.filter; render(); });
   on("[data-toggle]", "click", async e => { const r = reqs.find(x => x.id === e.currentTarget.dataset.toggle); if (!r) return; const { id, ...data } = r; await store.put(APP, id, { ...data, done: !r.done }); render(); });
   on("[data-edit-req]", "click", e => reqSheet(e.currentTarget.dataset.editReq));
-  on("[data-plan]", "click", async e => {
+  on("[data-plan]", "click", e => {
     const r = reqs.find(x => x.id === e.currentTarget.dataset.plan); if (!r) return;
-    const q = await loadPlan();
-    if (!q.courses.some(c => norm(c.code) === norm(r.code))) q.courses.push({ id: uid(), code: r.code, name: r.name || "", credits: +r.credits || 3, meetings: [] });
-    await savePlan(q); render();
-    if (ctx0 && ctx0.toast) ctx0.toast(`${r.code} added to ${q.term || "next semester"}. Tap it to add section times.`);
+    planMenu(e.currentTarget, r, p, road);
+  });
+  on("[data-term]", "click", e => termSheet(e.currentTarget.dataset.term));
+  const all = $("#rg-all");
+  if (all) all.addEventListener("toggle", () => { allOpen = all.open; });
+  on("[data-group]", "click", e => {
+    if (!all) return;
+    const name = e.currentTarget.dataset.group;
+    if (filter !== "all" && filter !== "todo") { filter = "todo"; }
+    allOpen = true;
+    render().then(() => { const g = [...root.querySelectorAll("[data-gname]")].find(x => x.dataset.gname === name); (g || $("#rg-all")).scrollIntoView({ behavior: "smooth", block: "start" }); });
   });
   const paste = $("#rg-paste"); if (paste) paste.onclick = pasteSheet;
   const add = $("#rg-add-req"); if (add) add.onclick = () => reqSheet(null);
@@ -383,27 +546,69 @@ function sheet(html, onSubmit, setup) {
   return { f, close };
 }
 
-async function reqSheet(id) {
+async function reqSheet(id, focusTerm) {
   const reqs = await loadReqs(), r = id ? reqs.find(x => x.id === id) : null;
   const groups = [...new Set(reqs.map(x => x.group).filter(Boolean))];
+  const p = await loadPlan(), terms = [];
+  for (let t = p.term, i = 0; i < 8 && termKey(t) !== Infinity; i++) terms.push(t = termAfter(t));
+  for (const x of reqs) if (x.term && !terms.some(t => sameTerm(t, x.term))) terms.push(x.term);
   sheet(`<h2>${r ? esc(r.code) : "Add a class"}</h2>
-    <div class="rg-two"><label>Code<input class="field" name="code" value="${esc(r ? r.code : "")}" placeholder="CS 25100" required autofocus></label>
+    <div class="rg-two"><label>Code<input class="field" name="code" value="${esc(r ? r.code : "")}" placeholder="CS 25100" required ${focusTerm ? "" : "autofocus"}></label>
     <label>Credits<input class="field" name="credits" type="number" min="0" max="12" step="0.5" value="${esc(r ? r.credits : 3)}"></label></div>
     <label>Name<input class="field" name="name" value="${esc(r ? r.name : "")}" placeholder="Data Structures and Algorithms"></label>
     <label>Group<input class="field" name="group" value="${esc(r ? r.group : groups[0] || "")}" list="rg-groups" placeholder="CS core"><datalist id="rg-groups">${groups.map(g => `<option value="${esc(g)}">`).join("")}</datalist></label>
     <label>Take after<input class="field" name="prereqs" value="${esc(r ? r.prereqs.join(", ") : "")}" placeholder="CS 18200, CS 24000"></label>
+    <label>Plan for<input class="field" name="term" value="${esc(r && r.term || "")}" list="rg-terms" placeholder="A semester after next, like ${esc(terms[1] || "Spring 2028")}" ${focusTerm ? "autofocus" : ""}><datalist id="rg-terms">${terms.map(t => `<option value="${esc(t)}">`).join("")}</datalist></label>
     <p class="ap-err" data-err></p>
     <div class="acts">${r ? `<button type="button" class="pill-btn danger" data-del>Delete</button>` : "<span></span>"}<span class="rg-acts-r"><button type="button" class="pill-btn secondary" data-cancel>Cancel</button><button class="pill-btn">Save</button></span></div>`,
   async f => {
     const code = cleanCode(f.code.value);
     if (!code) { f.querySelector("[data-err]").textContent = "Use a course code like CS 25100."; return false; }
     if (reqs.some(x => x.id !== id && norm(x.code) === norm(code))) { f.querySelector("[data-err]").textContent = `${code} is already on your list.`; return false; }
-    const data = { code, name: f.name.value.trim(), credits: Math.max(0, +f.credits.value || 0), group: f.group.value.trim(), prereqs: codesIn(f.prereqs.value.toUpperCase()).filter(c => norm(c) !== norm(code)), done: r ? !!r.done : false, order: r && r.order != null ? r.order : nextOrder(reqs) };
+    let term = f.term.value.trim();
+    const pt = parseTerm(term);
+    if (pt) term = termName(pt);
+    const data = { code, name: f.name.value.trim(), credits: Math.max(0, +f.credits.value || 0), group: f.group.value.trim(), prereqs: codesIn(f.prereqs.value.toUpperCase()).filter(c => norm(c) !== norm(code)), done: r ? !!r.done : false, order: r && r.order != null ? r.order : nextOrder(reqs), term: "" };
+    if (term && p.term && sameTerm(term, p.term)) {   // that's next semester: it goes in the plan
+      if (!p.courses.some(c => norm(c.code) === norm(code))) p.courses.push({ id: uid(), code, name: data.name, credits: data.credits, meetings: [] });
+      await savePlan(p);
+    } else data.term = term;
     await store.put(APP, r ? r.id : `r-${uid()}`, data);
   },
   (f, close) => {
     const del = f.querySelector("[data-del]");
     if (del) del.onclick = async () => { close(); if (await ask(`Delete ${r.code}?`, "It comes off your requirements list.")) { await store.remove(APP, r.id); render(); } };
+  });
+}
+
+/** Pick which requirements go in a semester after next. */
+async function termSheet(name) {
+  const [reqs, p, taking] = await Promise.all([loadReqs(), loadPlan(), takingNow()]);
+  const a = analyze(reqs, p, taking);
+  const pick = reqs.filter(r => { const s = a.reqStates.get(r.id).state; return s === "ready" || s === "locked" || (s === "later" && sameTerm(r.term, name)); });
+  const others = reqs.filter(r => a.reqStates.get(r.id).state === "later" && !sameTerm(r.term, name)).length;
+  const row = r => {
+    const st = a.reqStates.get(r.id), on = st.state === "later";
+    return `<label class="rg-pick"><input type="checkbox" name="pick" value="${esc(r.id)}" data-cr="${+r.credits || 0}" ${on ? "checked" : ""}>
+      <span class="grow"><b>${esc(r.code)}${r.name ? ` <span class="rg-nm">${esc(r.name)}</span>` : ""}</b>
+      <span>${[r.group, credits(r.credits || 0), st.missing.length ? `needs ${st.missing.join(", ")}` : ""].filter(Boolean).map(esc).join(" · ")}</span></span></label>`;
+  };
+  sheet(`<h2>${esc(name)}</h2>
+    <p class="ap-hint">Check the classes you'd take this semester.${others ? ` ${plural(others, "class")} set for other semesters aren't shown.` : ""}</p>
+    ${pick.length ? `<div class="rg-picks">${pick.map(row).join("")}</div>` : `<div class="ap-empty"><b>Nothing left to plan</b>Every class on your list is done, in progress or set for a semester.</div>`}
+    <div class="acts"><span class="ap-hint" data-sum></span><span class="rg-acts-r"><button type="button" class="pill-btn secondary" data-cancel>Cancel</button><button class="pill-btn">Save</button></span></div>`,
+  async f => {
+    const on = new Set([...f.querySelectorAll("[name=pick]:checked")].map(x => x.value));
+    for (const r of pick) {
+      const want = on.has(r.id), has = !!r.term && sameTerm(r.term, name);
+      if (want === has) continue;
+      const { id, ...data } = r;
+      await store.put(APP, id, { ...data, term: want ? name : "" });
+    }
+  },
+  f => {
+    const sum = () => { const cr = [...f.querySelectorAll("[name=pick]:checked")].reduce((n, x) => n + +x.dataset.cr, 0); f.querySelector("[data-sum]").textContent = credits(cr); };
+    f.addEventListener("change", sum); sum();
   });
 }
 
