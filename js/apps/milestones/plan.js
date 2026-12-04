@@ -80,7 +80,7 @@ export function placeSteps(steps, from, due, blocked = DEFAULT_BLOCKED) {
 
 /* ---------- exams ----------
    Study sessions spread out, then a final review the night before. With units listed
-   ("Functions", "Rate of change"), every unit is its own study step. With more units than
+   ("Functions", "Rate of change"), every unit is its own study step ("Review Functions"). With more units than
    evenings, units share an evening, back to back. Without units, 1 to 3 open sessions.
    A unit can be light (one 30 min step) or heavy (two steps on different days, part 1 and 2).
    (Older saved plans may still have the longer kinds: gather, first, quiz, practice,
@@ -145,7 +145,7 @@ export function examPlan(from, due, blocked = DEFAULT_BLOCKED, { topics = [] } =
   // spread them out: first one soon, last one a day or so before the final review
   const at = i => k === 1 ? Math.floor((n - 1) / 2) : Math.round(i * (n - 1) / (k - 1));
   for (let i = 0; i < k; i++) add(ts.length
-    ? { title: ts[i].part ? `Study ${ts[i].title} (part ${ts[i].part})` : `Study ${ts[i].title}`, estMin: ts[i].size === "light" ? 30 : UNIT_MIN,
+    ? { title: ts[i].part ? `Review ${ts[i].title} (part ${ts[i].part})` : `Review ${ts[i].title}`, estMin: ts[i].size === "light" ? 30 : UNIT_MIN,
       kind: "study", topic: ts[i].title, ...(ts[i].part ? { part: ts[i].part } : {}) }
     : { title: k === 1 ? "Study" : `Study (${i + 1} of ${k})`, estMin: 60, kind: "study" }, when(at(i)));
   // the night before (never in the past, never after the exam)

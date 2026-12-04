@@ -2,7 +2,8 @@
 // into small dated steps between now and the due date.
 //
 // Saved through the shared store as items of app "milestones":
-//   { title, course, template, due (ms), deadlineKey?, blockedDays: [0-6], steps: [{ id, title, date (ms), estMin, done, kind?, topic?, part? (1 | 2, a heavy unit's two steps), rating? }], created }
+//   { title, course, template, due (ms), deadlineKey?, blockedDays: [0-6], steps: [{ id, title, date (ms), estMin, done, kind?, topic?, part? (1 | 2, a heavy unit's two steps), rating? }], created, noUnits? }
+//   Exams in Deadlines plan themselves (see "exams plan themselves"): id "m-dl-<deadline id>", noUnits: true until the syllabus has units.
 //   Exam steps carry kind ("study" | "review"). Older plans may have "gather" | "first" | "quiz" | "practice" |
 //   "mistakes" | "cheat" | "night" | "again"; a finished "quiz" step there asks Got it / Shaky (rating "good" | "shaky").
 //   A Shaky study step adds one "again" step, { kind: "again", topic, ref: "step:<id>" }.
@@ -55,6 +56,7 @@ const fmtDur = m => m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : 
 
 /* ---------- data ---------- */
 export async function loadMilestones() {
+  await autoExams().catch(() => {});
   const list = (await store.list(APP)).map(r => ({ id: r.id, ...r.data })).filter(m => m && Array.isArray(m.steps));
   const breaks = await loadBreaks();
   for (const m of list) { await followDeadline(m); await followBreaks(m, breaks); }
@@ -538,6 +540,43 @@ async function syllabusUnits(course, due) {
   const prev = exams.reduce((t, d) => Math.max(t, d.due), 0);
   return [...new Set(topics.filter(t => t.date > prev && t.date <= due).map(t => t.title))];
 }
+
+/* ---------- exams plan themselves ----------
+   Every exam in Deadlines that's due in the next 4 weeks and not done gets a plan on its own
+   (id "m-dl-<deadline id>"), with one "Review <unit>" step per unit the syllabus has for it.
+   A note in app "milestones-auto" ({ at }, keyed by deadline id) remembers it was made, so a plan
+   you delete stays deleted. A plan made before the syllabus had units (noUnits: true) gets them
+   once it does, as long as you haven't checked anything off or split it yourself. */
+const AUTO = "milestones-auto", AUTO_AHEAD = 28 * 864e5;
+const isExam = d => d.type === "exam" || /\b(exam|midterm|test)\b/i.test(d.title || "")
+  || (/\bfinal\b/i.test(d.title || "") && !/\b(project|paper|essay|report|presentation|draft|submission)\b/i.test(d.title || ""));
+let autoRun = null;
+const autoExams = () => autoRun || (autoRun = makeExamPlans().finally(() => { autoRun = null; }));
+async function makeExamPlans() {
+  const now = Date.now();
+  const [dls, ms, made] = await Promise.all([store.list("deadlines"), store.list(APP), store.list(AUTO)].map(p => p.catch(() => [])));
+  const done = new Set(made.map(r => r.id));
+  const linked = new Map(ms.filter(r => r.data && r.data.deadlineKey).map(r => [r.data.deadlineKey, r]));
+  for (const { id, data: d } of dls) {
+    if (!d || d.done || !d.due || d.due < now + 3 * 3600e3 || d.due > now + AUTO_AHEAD || !isExam(d)) continue;
+    const key = `deadlines:${id}`, have = linked.get(key);
+    if (have) { await fillUnits(have, d); continue; }
+    if (done.has(id)) continue;
+    const units = await syllabusUnits(d.course, d.due);
+    await store.put(APP, "m-dl-" + id, { title: d.title, course: d.course || "", due: d.due, template: "exam", blockedDays: [...DEFAULT_BLOCKED],
+      steps: buildPlan("exam", now, d.due, DEFAULT_BLOCKED, { topics: units }), deadlineKey: key, created: now, ...(units.length ? {} : { noUnits: true }) });
+    await store.put(AUTO, id, { at: now });
+  }
+}
+async function fillUnits(r, d) {
+  const m = r.data;
+  if (!m.noUnits || m.steps.some(s => s.done || s.topic)) return;
+  const units = await syllabusUnits(d.course, m.due || d.due);
+  if (!units.length) return;
+  const { noUnits, ...rest } = m;
+  await store.put(APP, r.id, { ...rest, steps: buildPlan("exam", Date.now(), m.due, m.blockedDays || DEFAULT_BLOCKED, { topics: units }) });
+}
+
 /** Units as the units box shows them, read back from a plan's steps: two parts make a heavy unit, 30 min a light one. */
 function unitsOfSteps(steps) {
   const by = new Map();
