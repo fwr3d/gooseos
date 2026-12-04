@@ -124,7 +124,7 @@ function timeRange(m) {
 export function parseClassLine(text) {
   let s = String(text || "").trim();
   const out = { code: "", days: "", start: "", end: "", room: "", kind: "lecture" };
-  const cm = s.match(/^([a-z]{2,5})\s*(\d{3,5}[a-z]?)\b/i);
+  const cm = s.match(/^([a-z]{2,5})\s*([a-z]?\d{3,5}[a-z]?)\b/i);
   if (cm) { out.code = `${cm[1].toUpperCase()} ${cm[2].toUpperCase()}`; s = s.slice(cm[0].length); }
   let before = s, after = "";
   const tm = s.match(TIME_RE);

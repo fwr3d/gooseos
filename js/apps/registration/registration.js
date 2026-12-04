@@ -47,7 +47,7 @@ function inWhen(t, now = Date.now()) {
 }
 
 /* ---------- course codes and the paste parser ---------- */
-const CODE = /\b([A-Z]{2,5})\s?-?\s?(\d{3,5}[A-Z]?)\b/g;
+const CODE = /\b([A-Z]{2,5})\s?-?\s?([A-Z]?\d{3,5}[A-Z]?)\b/g;   // "CS 25100", "MUS Z2010", "MATH-165"
 // words that look like a course code but aren't ("Fall 2027", "Year 2025", "Total 120")
 const NOT_CODE = /^(FALL|YEAR|TERM|SEM|PAGE|ROOM|TOTAL|HOURS|HRS|CR|UNITS|CLASS|AND|THE|FOR|WITH|MIN|MAX)$/;
 /** "cs25100" -> "CS 25100"; null when there's no code. */
@@ -88,7 +88,7 @@ export function parseList(text) {
     seen.add(norm(code));
     const cr = head.match(/\((\d+(?:\.\d)?)\s*(?:cr\.?|credits?|credit hours?|hrs?|ch)?\)/i) || head.match(/\b(\d(?:\.\d)?)\s*(?:cr\.?|credits?|credit hours?|hrs?)\b/i);
     const name = head
-      .replace(/\b([A-Za-z]{2,5})\s?-?\s?(\d{3,5}[A-Za-z]?)\b/, "")
+      .replace(/\b([A-Za-z]{2,5})\s?-?\s?([A-Za-z]?\d{3,5}[A-Za-z]?)\b/, "")
       .replace(/\((\d+(?:\.\d)?)[^)]*\)/g, "").replace(/\b\d(?:\.\d)?\s*(?:cr\.?|credits?|credit hours?|hrs?)\b/ig, "")
       .replace(/\b(done|taken|completed)\b/ig, "")
       .replace(/^[\s:\-–—,.]+|[\s:\-–—,.(]+$/g, "").replace(/\s{2,}/g, " ");
