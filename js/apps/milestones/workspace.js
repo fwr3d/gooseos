@@ -44,8 +44,12 @@ export function parseQuestions(md) {
   const lines = String(md || "").replace(/\r/g, "").split("\n");
   const at = lines.findIndex(l => ANSWERS_HEAD.test(l));
   const blocks = part => {
-    const out = []; let cur = null;
+    const out = []; let cur = null, fence = null;
     for (const l of part) {
+      // inside a code block nothing starts a new question (a "# comment" or "1." there is code)
+      const f = l.match(/^\s*(`{3,}|~{3,})/);
+      if (fence) { if (cur) cur.lines.push(l); if (f && l.trim().startsWith(fence)) fence = null; continue; }
+      if (f) { fence = f[1]; if (cur) cur.lines.push(l); continue; }
       const m = l.match(/^\s*(\d+)[.)]\s+(.*)$/);
       if (m) { cur = { n: +m[1], lines: [m[2]] }; out.push(cur); }
       else if (/^\s*#{1,6}\s/.test(l)) cur = null;

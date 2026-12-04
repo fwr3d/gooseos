@@ -21,7 +21,7 @@ import { kit, appBar, appDot, label, openOutside, ask } from "../kit.js";
 import { courseColor } from "../deadlines/deadlines.js";
 import { loadMilestones } from "../milestones/milestones.js";
 import { listDocs, saveDoc, parseQuestions, copyText } from "../milestones/workspace.js";
-import { GROUPS, OUT, homeGroup, promptContext, buildPrompt, claudeUrl, optionsFor, optionsHtml, pickOption, rememberOptions } from "../milestones/prompts.js";
+import { GROUPS, OUT, homeGroup, fits, promptContext, buildPrompt, claudeUrl, optionsFor, optionsHtml, pickOption, rememberOptions } from "../milestones/prompts.js";
 
 const APP = "prompts", D = 864e5;
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -166,9 +166,9 @@ async function drawWork() {
   if (!m) { $("#pa-main").innerHTML = `<div class="pa-work"><div class="pa-col">${emptyMs()}</div>${inbox()}</div>`; return; }
   const c = await ctxFor(m), home = homeGroup(c);
   const g = GROUPS.find(x => x.id === home) || GROUPS[0];
-  const ready = g.prompts.filter(p => !(p.needs && p.needs(c)));
+  const ready = g.prompts.filter(p => fits(p, c) && !(p.needs && p.needs(c)));
   const best = (c.shaky.length ? [g.prompts.find(p => p.id === "shaky"), ...ready] : ready).filter(Boolean).filter((p, i, a) => a.indexOf(p) === i).slice(0, 3);
-  const rest = [...g.prompts.filter(p => !best.includes(p)), ...(home === "any" ? [] : GROUPS.find(x => x.id === "any").prompts)];
+  const rest = [...g.prompts.filter(p => fits(p, c) && !best.includes(p)), ...(home === "any" ? [] : GROUPS.find(x => x.id === "any").prompts)];
   const shown = alsoAll ? rest : rest.slice(0, 6);
   $("#pa-main").innerHTML = `<div class="pa-work"><div class="pa-col">
     ${label("Working on", "from Milestones")}

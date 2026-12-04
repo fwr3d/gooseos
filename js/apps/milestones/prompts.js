@@ -41,24 +41,41 @@ export function promptContext(m, step, docs = [], att = []) {
   const files = att.filter(mine).map(f => f.name).slice(0, 10);
   const open = [...m.steps].filter(s => !s.done).sort((a, b) => a.date - b.date)
     .map(s => `${new Date(s.date).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}: ${s.title}${s.estMin ? ` (${s.estMin} min)` : ""}`);
-  const hay = [course, m.title, ...topics].join(" ");
+  const hay = [course, m.title, ...topics, ...files].join(" ");
   const math = /^(MA|MATH|STAT|STATS?)\s*\d/i.test(course) || MATH.test(hay);
   const code = /^(CS|CSCI|CIS|CNIT|ECE|INFO|DS)\s*\d/i.test(course) || m.template === "project" || CODE.test(hay);
-  return { m, step, kind: m.template || "custom", course, what, when, topic, topics, shaky: shaky.slice(0, 15), files, open, math, code, exam: m.template === "exam" };
+  // how you rated the topics you've studied: Got it and Shaky
+  const rated = r => [...new Set(m.steps.filter(s => s.rating === r && s.topic).map(s => clean(s.topic)))];
+  // questions you already have, so new ones don't repeat them
+  const have = docs.filter(d => d.kind === "questions").flatMap(d => parseQuestions(d.body).map(q => q.q.replace(/\s+/g, " ").slice(0, 120))).slice(0, 25);
+  const mins = m.steps.filter(s => !s.done).reduce((n, s) => n + (s.estMin || 0), 0);
+  return { m, step, kind: m.template || "custom", course, what, when, topic, topics, shaky: shaky.slice(0, 15), files, open, math, code,
+    exam: m.template === "exam", solid: rated("good"), weak: rated("shaky"), have, mins, lang: langOf(hay) };
 }
+/** The programming language a class uses, when its name, topics or files say so. */
+function langOf(hay) {
+  const L = [["Python", /\bpython|\.py\b|pandas|numpy/i], ["Java", /\bjava\b(?!script)|\.java\b/i], ["C++", /c\+\+|\.cpp\b/i], ["C#", /c#/i],
+    ["JavaScript", /javascript|\.js\b|\bnode\b|react/i], ["SQL", /\bsql\b/i], ["C", /\bin c\b|\.c\b|\bpointers?\b|malloc/i]];
+  const hit = L.find(([, re]) => re.test(hay)); return hit ? hit[0] : "";
+}
+/** Which kind of class this is, for prompts made for one: code, math or everything else (reading and writing). */
+export const subjectOf = c => c.code ? "code" : c.math ? "math" : "text";
+/** Whether prompt p is for this class (prompts without a subject are for every class). */
+export const fits = (p, c) => !p.for || p.for.includes(subjectOf(c));
 
 /* ---------- options ----------
    A prompt lists the options it takes in `opts`, with its defaults: { count: 10, level: "mixed", ... }.
    The sheet shows them as buttons and remembers your last pick per prompt on this device. */
 export const OPTS = {
-  count: { label: "How many", values: [3, 5, 8, 10, 15, 20, 30] },
+  count: { label: "How many", values: [3, 4, 5, 6, 8, 10, 12, 15, 20, 30] },
   level: { label: "Difficulty", values: [["easy", "Easier"], ["mixed", "Easy to hard"], ["hard", "Harder"]] },
-  qtype: { label: "Type", values: [["mixed", "Mixed"], ["mc", "Multiple choice"], ["short", "Short answer"], ["problems", "Problems"]] },
+  qtype: { label: "Type", values: [["mixed", "Mixed"], ["mc", "Multiple choice"], ["short", "Short answer"]] },
+  lang: { label: "Language", values: [["auto", "My class's"], ["Python", "Python"], ["Java", "Java"], ["C", "C"], ["C++", "C++"], ["JavaScript", "JavaScript"]] },
   length: { label: "Length", values: [["short", "Short"], ["normal", "Normal"], ["long", "Detailed"]] },
   units: { label: "Units" },
 };
 const LEVEL = { easy: "Keep it on the easier side: the basics, checked well.", mixed: "Go from easy to hard.", hard: "Make it hard, like the toughest questions that show up on the exam." };
-const QTYPE = { mixed: "", mc: "Make every question multiple choice with 4 options (A to D), and give the letter in the answer.", short: "Make every question short answer: one or two lines to answer.", problems: "Make every question a problem to work out, and show the full working in the answer." };
+const QTYPE = { mixed: "", mc: "Make every question multiple choice with 4 options, (A) to (D), each on its own line, and give the letter in the answer.", short: "Make every question short answer: one or two lines to answer." };
 const LENGTH = { short: "Keep it short: only what matters most.", normal: "", long: "Go deep: cover the details and the edge cases too." };
 const OPTS_KEY = "prompt-opts";
 const savedAll = () => { try { return JSON.parse(localStorage.getItem(OPTS_KEY) || "{}"); } catch (e) { return {}; } };
@@ -66,6 +83,8 @@ const savedAll = () => { try { return JSON.parse(localStorage.getItem(OPTS_KEY) 
 export function optionsFor(p, c) {
   const def = p.opts || {}, last = savedAll()[p.id] || {}, o = {};
   for (const k of Object.keys(def)) if (k !== "units") o[k] = OPTS[k].values.some(v => (Array.isArray(v) ? v[0] : v) === last[k]) ? last[k] : def[k];
+  // the language starts as the one the class uses, when GooseOS can tell
+  if (def.lang && o.lang === "auto" && c.lang && OPTS.lang.values.some(([v]) => v === c.lang)) o.lang = c.lang;
   if (def.units && c.topics.length > 1 && !c.step) o.units = [...c.topics];
   return o;
 }
@@ -102,25 +121,60 @@ export function pickOption(o, btn) {
 /* ---------- the prompts ----------
    Each: { id, label, out, desc, mat (uses your class materials), opts (options and their defaults),
            needs(c) → reason it can't run yet, body(c, o) → lines } */
-const scope = (c, o = {}) => o.units && o.units.length ? o.units.join("; ") : c.step ? c.topic : c.exam && c.topics.length ? c.topics.join("; ") : c.topic;
+const scope = (c, o = {}) => o.units && o.units.length ? o.units.join("; ") : c.step ? c.topic : c.exam && c.topics.length ? c.topics.join("; ") : c.exam ? `the material for ${c.what}` : c.topic;
 const extra = (...xs) => xs.filter(Boolean).join(" ");
+const langName = o => !o.lang || o.lang === "auto" ? "the language my class uses" : o.lang;
+const GUIDE = {
+  code: "For each idea: what it does in plain words, the syntax, a short code example with its output, and the bug students usually write with it.",
+  math: "For each idea: the definition or formula, what it means in plain words, one worked example as a ```steps block, and the mistake students usually make.",
+  text: "For each idea: what it is in plain words, why it matters and how it connects to the others, one concrete example, and how an exam would ask about it.",
+};
+const MOCK = {
+  code: "mixed like a real CS exam: some multiple choice, two or three code tracing questions, one find-the-bug question, and two or three write-the-code questions worth the most points.",
+  math: "mixed like a real exam: a few short computations, then multi-part problems with (a), (b), (c) worth the most points.",
+  text: "mixed like a real exam: multiple choice, short answer (2 to 4 sentences) and one essay question.",
+};
 export const GROUPS = [
   { id: "exam", label: "Test or quiz", prompts: [
-    { id: "guide", label: "Study guide", out: "guide", mat: true, desc: "Key ideas in order, every definition and formula, one worked example each", opts: { length: "normal", units: true },
-      body: (c, o) => [`Make me a study guide on ${scope(c, o)}.`, extra("Go through the key ideas in the order I should learn them. For each one: the definition or formula, what it means in plain words, one short worked example, and the mistake students usually make with it.", LENGTH[o.length])] },
-    { id: "practice", label: "Practice questions", out: "questions", desc: "Exam-style questions with answers", opts: { count: 10, level: "mixed", qtype: "mixed", units: true },
-      body: (c, o) => [`Write ${o.count} practice questions on ${scope(c, o)}, in the style that shows up on a college exam.`, extra(LEVEL[o.level], QTYPE[o.qtype] || "Mix quick checks of the basics with multi-step problems like the ones worth the most points.")] },
-    { id: "mock", label: "Mock exam", out: "questions", desc: "A full practice exam over every topic, with point values", opts: { count: 15, level: "hard", qtype: "mixed", units: true },
-      body: (c, o) => [`Write a full mock exam for ${c.what} covering ${scope(c, o)}.`, extra(`${o.count} questions, weighted toward what usually carries the most points, with the point value in brackets after each question.`, LEVEL[o.level], QTYPE[o.qtype])] },
+    // ---- what the exam really asks: one set per kind of class ----
+    { id: "frq", for: ["code"], label: "Coding FRQs", out: "questions", full: true, desc: "Write-the-code questions like the exam, with full solutions and how they're graded", opts: { count: 4, level: "mixed", lang: "auto", units: true },
+      body: (c, o) => [`Write ${o.count} free-response coding questions on ${scope(c, o)}, like the "write the code" questions on a written CS exam, in ${langName(o)}.`,
+        extra(LEVEL[o.level], "Each question: a short scenario, the exact function or method header to write, what it must do, two examples of input and output, and any limits (what it may not use). Bigger questions build in parts (a), (b), (c). Put the points in brackets after each question."),
+        "Each answer: a complete solution in a code block, written the way my class would (no shortcuts or libraries a student wouldn't be allowed), then \"Scoring:\" with 3 to 5 bullets for what earns points and what usually loses them, then the edge case most students miss."] },
+    { id: "trace", for: ["code"], label: "Code tracing", out: "questions", full: true, desc: "\"What does this print?\" with a trace table for each answer", opts: { count: 6, level: "mixed", lang: "auto", units: true },
+      body: (c, o) => [`Write ${o.count} code tracing questions on ${scope(c, o)} in ${langName(o)}, like the ones on a written exam.`,
+        extra(LEVEL[o.level], "Each question is a short program (5 to 20 lines) and asks what it prints, or the value of a variable at a point. Use the traps exams use: loops that run one time more or less than you'd think, nested calls or recursion, two names for the same object, integer division, and changing a list while going through it."),
+        "Each answer: the exact output, then a table of how the variables change step by step, then the one line that trips people up."] },
+    { id: "bugs", for: ["code"], label: "Find the bug", out: "questions", full: true, desc: "Code with one bug each: find it, explain it, fix it", opts: { count: 6, level: "mixed", lang: "auto", units: true },
+      body: (c, o) => [`Write ${o.count} "find the bug" questions on ${scope(c, o)} in ${langName(o)}.`,
+        extra(LEVEL[o.level], "Each question: what a function is supposed to do, then code (8 to 25 lines) with exactly one realistic bug: off by one, a missed edge case (empty, one item, negative), a wrong condition, changing something it shouldn't, or a missing return. Ask which line is wrong and why."),
+        "Each answer: the line, an input that makes it fail and what it gives instead, and the fixed code."] },
+    { id: "problems", for: ["math"], label: "Exam problems", out: "questions", full: true, desc: "Multi-part problems like the exam, solved step by step", opts: { count: 6, level: "mixed", units: true },
+      body: (c, o) => [`Write ${o.count} exam problems on ${scope(c, o)}, like the free-response problems on a college exam.`,
+        extra(LEVEL[o.level], "Most should have parts (a), (b), (c) that build: set it up, work it out, then say what the answer means. Include one word problem and one that asks why a method works or when it doesn't. Put the points in brackets after each problem."),
+        "Each answer: the full working as a ```steps block (one step per line, saying why), the final answer in bold, and the step students most often get wrong."] },
+    { id: "written", for: ["text"], label: "Short answer and essay", out: "questions", full: true, desc: "Written questions with model answers and what graders look for", opts: { count: 6, level: "mixed", units: true },
+      body: (c, o) => [`Write ${o.count} written exam questions on ${scope(c, o)}: mostly short answer (answered in 2 to 4 sentences), plus one or two essay questions.`,
+        extra(LEVEL[o.level], "Ask for explaining, comparing, applying an idea to a new example and giving evidence, not just recalling a definition. Put the points in brackets after each question."),
+        "Each answer: a model answer at the length I'd have time to write, then \"Graders look for:\" with the key terms, examples and connections that earn the points, then what a weak answer usually misses."] },
+    // ---- for every class ----
+    { id: "guide", label: "Study guide", out: "guide", mat: true, desc: "Key ideas in the order to learn them, each with an example and the usual mistake", opts: { length: "normal", units: true },
+      body: (c, o) => [`Make me a study guide on ${scope(c, o)}.`, extra(GUIDE[subjectOf(c)], "Start with the ideas everything else depends on.", LENGTH[o.length])] },
+    { id: "practice", label: "Quick checks", out: "questions", desc: "Multiple choice and short answer to check the basics fast", opts: { count: 10, level: "mixed", qtype: "mixed", units: true },
+      body: (c, o) => [`Write ${o.count} quick-check questions on ${scope(c, o)}, like the multiple choice and short answer part of a college exam.`, extra(LEVEL[o.level], QTYPE[o.qtype] || "Mix multiple choice (4 options, (A) to (D), each on its own line) with one-line short answers.", "Make the wrong options the mistakes students really make.")] },
+    { id: "mock", label: "Mock exam", out: "questions", full: true, desc: "A full practice exam over every topic, in the exam's usual mix, with points", opts: { count: 12, level: "hard", units: true },
+      body: (c, o) => [`Write a full mock exam for ${c.what} covering ${scope(c, o)}.`, extra(`${o.count} questions, about the length of a 75-minute exam, ${MOCK[subjectOf(c)]}`, "Weight the topics the way an exam would, put the points in brackets after each question, and make them add up to 100.", LEVEL[o.level])] },
     { id: "shaky", label: "Fix what I got wrong", out: "guide", desc: "Re-teaches every question you marked Shaky, then checks you again",
       needs: c => c.shaky.length ? "" : "Mark some practice questions Shaky first.",
       body: c => ["I got these practice questions wrong or wasn't sure about them:", list(c.shaky), "For each one: explain the idea behind it from scratch, solve it step by step saying why each step is taken, and name the mistake I probably made. Then give me one new question like it, with its answer right after, so I can check myself."] },
+    { id: "live", label: "Quiz me live", out: "questions", live: true, desc: "Claude asks one question at a time and adapts, then sends back what you missed", opts: { count: 10, units: true },
+      body: (c, o) => [`Quiz me on ${scope(c, o)}, one question at a time, like a tutor before the exam.`,
+        `Ask a question, then wait for my answer. Tell me if it's right, and if it isn't, explain in two or three lines and give me a similar one. Start easy and get harder as I get them right. Use the kinds of questions the exam will have${c.code ? ", including writing and tracing code" : c.math ? ", including problems I have to work out" : ", including short written answers"}.`,
+        `Stop after ${o.count} questions or when I say "done".`] },
     { id: "cheat", label: "One-page review sheet", out: "guide", mat: true, desc: "Every formula, rule and definition on one dense page", opts: { units: true },
-      body: (c, o) => [`Make a dense one-page review sheet for ${scope(c, o)}: every formula, definition and rule, grouped by topic, plus a short "which method do I use when" section.`, "One line per item, no long explanations. It should be what I read in the last 15 minutes before the exam."] },
-    { id: "worked", label: "Worked examples", out: "guide", desc: "Problems solved step by step, from textbook to tricky", opts: { count: 4, level: "mixed", units: true },
-      body: (c, o) => [`Show me ${o.count} worked examples on ${scope(c, o)}.`, extra(LEVEL[o.level], "Show every step and say why it's taken. After each, one line on how to recognize this type of problem.")] },
+      body: (c, o) => [`Make a dense one-page review sheet for ${scope(c, o)}: ${c.code ? "the syntax, patterns and rules I need, with tiny code snippets" : c.math ? "every formula, definition and rule" : "every key term, date, name and idea"}, grouped by topic, plus a short "which ${c.code ? "approach" : c.math ? "method" : "idea"} do I use when" section.`, "One line per item, no long explanations. It should be what I read in the last 15 minutes before the exam."] },
     { id: "flash", label: "Flashcards", out: "questions", desc: "Quick recall cards you can flip through in Practice", opts: { count: 20, units: true },
-      body: (c, o) => [`Make ${o.count} flashcards for ${scope(c, o)}.`, "Each question is one thing to recall: a term, a formula, a rule or when to use something. Each answer is one or two lines."] },
+      body: (c, o) => [`Make ${o.count} flashcards for ${scope(c, o)}.`, `Each question is one thing to recall: ${c.code ? "what a piece of syntax does, a method's name, a rule or when to use something" : c.math ? "a formula, a definition, a rule or when to use something" : "a term, a name, a date, a cause or an effect"}. Each answer is one or two lines.`] },
   ] },
   { id: "paper", label: "Paper or essay", prompts: [
     { id: "thesis", label: "Thesis ideas", out: "note", mat: true, desc: "Arguable thesis statements and how you'd back each one", opts: { count: 5 },
@@ -178,27 +232,52 @@ export function homeGroup(c) {
 }
 
 /* ---------- putting a prompt together ---------- */
-// docs draw LaTeX, tables, callouts, steps and plot graphs (js/md.js), so ask for them
-const LATEX = "Write any math in LaTeX: $x^2$ inline, $$ ... $$ on its own line.";
-const RICH = LATEX + ' Use tables where they help, and "> [!tip]" or "> [!warning]" lines for callouts. For a worked example, use a ```steps block with one numbered step per line. To show a function, use a ```plot block with lines like "y = a*x^2", "a = 1 from -3 to 3" (a slider) and "tangent at 1".';
-const FORMAT = {
-  guide: "Format it in markdown: # headings, - bullets, **bold** for key terms. " + RICH,
-  note: "Format it in markdown: # headings, - bullets, **bold** for anything important. " + LATEX,
-  questions: 'Number every question (1. 2. 3.). After the last question, put a heading "## Answers" and answer each one with the same number, with a one-line reason. ' + LATEX,
-};
+// Docs draw LaTeX, tables, callouts, steps and plot graphs (js/md.js). Each prompt asks only for
+// what fits the class, so the format rules stay short and the request itself stays on top.
+function formatFor(p, c, o) {
+  const code = c.code ? `Put code in \`\`\` blocks with the language name${o.lang && o.lang !== "auto" ? ` (\`\`\`${o.lang.toLowerCase().replace("++", "pp").replace("#", "sharp")})` : ""}.` : "";
+  const math = c.math ? "Write math in LaTeX: $x^2$ in a sentence, $$ ... $$ on its own line." : "";
+  if (p.out === "questions") {
+    const short = p.live || !p.full && (o.qtype === "mc" || o.qtype === "short" || p.id === "flash" || p.id === "practice");
+    return extra('Number the questions 1. 2. 3., each number at the start of a line. Write parts as (a), (b), (c) and never start any other line with a number and a period, so each question stays in one piece.',
+      `After the last question, put the heading "## Answers" and answer each one under the same number, ${short ? "with a one-line reason" : "in full as described above"}.`, math, code);
+  }
+  if (p.out === "guide") {
+    const plot = c.math ? ' To show how a function behaves, use a ```plot block with lines like "y = a*x^2", "a = 1 from -3 to 3" (a slider) and "tangent at 1".' : "";
+    return extra("Use markdown: # headings, - bullets, **bold** for key terms, tables to compare things, and \"> [!tip]\" or \"> [!warning]\" lines for tips and common mistakes.",
+      c.math || c.code ? "Write each worked example as a ```steps block, one numbered step per line." : "", math + plot, code);
+  }
+  return extra("Use markdown: # headings, - bullets, **bold** for anything important.", math, code);
+}
 /** The full text of prompt p for context c. With file, Claude is asked for a file by that name (the Prompts app files it when it comes back).
     opts: the picked options (see optionsFor); left out, the prompt's defaults. */
 export function buildPrompt(p, c, { file = "", opts = null } = {}) {
   const o = opts || optionsFor(p, c);
-  const intro = c.exam ? `I'm a college student studying for ${c.what}, which is ${c.when}.` : `I'm a college student working on ${c.what}, due ${c.when}.`;
+  const hrs = c.mins >= 90 ? `about ${Math.round(c.mins / 30) / 2} hours` : c.mins ? `about ${c.mins} minutes` : "";
+  const intro = c.exam ? `I'm a college student studying for ${c.what}, which is ${c.when}${hrs ? `, and I have ${hrs} of studying planned before it` : ""}.` : `I'm a college student working on ${c.what}, due ${c.when}.`;
   const lines = [intro];
+  const fresh = p.out === "questions" || p.live;
   if (c.step && p.id !== "shaky") lines.push(`Right now I'm on this step: ${c.step.title}.`);
   if (c.exam && c.topics.length && p.id !== "shaky" && !c.step && !o.units) lines.push(`Topics on the exam: ${c.topics.join("; ")}.`);
+  if (c.exam && p.id !== "shaky") {
+    const weak = c.weak.filter(t => t !== c.topic || !c.step), solid = c.solid.filter(t => !weak.includes(t));
+    if (weak.length) lines.push(`I'm shaky on ${andList(weak)}, so spend more time there${solid.length ? ` and less on ${andList(solid)}, which I've got` : ""}.`);
+    else if (solid.length) lines.push(`I'm already solid on ${andList(solid)}, so go lighter there.`);
+  }
   if (c.step && c.step.rating === "shaky") lines.push(`I rated ${c.topic} as shaky, so don't skip the basics.`);
   if (p.mat && c.files.length) lines.push(`I'm attaching my class materials (${andList(c.files)}). Base your answer on them and match how my class does things.`);
   else if (p.mat) lines.push("If I attach slides, notes or the assignment, base your answer on them and match how my class does things.");
-  lines.push("", ...p.body(c, o), "", FORMAT[p.out]);
-  if (c.code) lines.push("Put code in ``` blocks.");
+  // no topics and nothing to go on: make the guesses visible instead of quietly generic
+  if (c.exam && !c.topics.length && !c.step && !c.files.length && p.id !== "shaky")
+    lines.push(`I haven't listed the topics. Use what a ${c.course || "college"} course usually covers by this point${p.live ? ", and ask me what's on the exam before the first question" : ', and start with a short "> [!note]" listing the topics you assumed, so I can check them'}.`);
+  if (fresh && c.have.length && p.id !== "shaky") lines.push("I already have these questions, so don't repeat them:", list(c.have));
+  lines.push("", ...p.body(c, o), "");
+  if (p.live) {
+    // a live quiz happens in the chat; what you missed comes back as practice questions
+    lines.push(`When we're done, ${file ? `give me a downloadable markdown file named ${file} with` : "write out"} every question I missed or wasn't sure about, with the right answers. ${formatFor(p, c, o)} Put only the questions and answers in it, no intro or sign-off.`);
+    return lines.join("\n").replace(/\n{3,}/g, "\n\n");
+  }
+  lines.push(formatFor(p, c, o));
   lines.push(file
     ? `Give it to me as a downloadable markdown file named ${file}. Put only the document itself in the file, no intro or sign-off.`
     : "Reply with only the document itself, no intro or sign-off, so I can save it straight into my notes.");
@@ -207,7 +286,8 @@ export function buildPrompt(p, c, { file = "", opts = null } = {}) {
 /** The default prompt for a doc kind (the doc editor's "Copy a prompt" link). */
 export function defaultPrompt(c, kind) {
   const home = homeGroup(c), g = GROUPS.find(x => x.id === home) || GROUPS[0];
-  const p = g.prompts.find(x => x.out === kind && !(x.needs && x.needs(c))) || GROUPS.flatMap(x => x.prompts).find(x => x.out === kind && !(x.needs && x.needs(c)));
+  const ok = x => x.out === kind && fits(x, c) && !x.live && !(x.needs && x.needs(c));
+  const p = g.prompts.find(ok) || GROUPS.flatMap(x => x.prompts).find(ok);
   return buildPrompt(p, c);
 }
 const titleFor = (p, c) => `${p.label}: ${c.step ? c.topic : c.m.title}`.slice(0, 80);
@@ -247,8 +327,8 @@ export function openPrompts(root, { m, step, docs, att, toast, save, onSaved }) 
     sheet.innerHTML = `<div class="pr-h"><h2>Prompts for Claude</h2><button class="icon-btn" data-x aria-label="Close">${svg("x")}</button></div>
       <div class="pr-knows"><span>Fills in</span><b>${esc(c.step ? c.topic : c.m.title)}</b>${knows.map(k => `<i>${esc(k)}</i>`).join("")}</div>
       ${groups.map((g, i) => i === 0 || g.id === "any"
-        ? `<section class="pr-g"><h5>${esc(g.label)}</h5><div class="pr-list">${g.prompts.map(row).join("")}</div></section>`
-        : `<details class="pr-g"><summary>${esc(g.label)}<span>${g.prompts.length}</span></summary><div class="pr-list">${g.prompts.map(row).join("")}</div></details>`).join("")}
+        ? `<section class="pr-g"><h5>${esc(g.label)}</h5><div class="pr-list">${g.prompts.filter(p => fits(p, c)).map(row).join("")}</div></section>`
+        : `<details class="pr-g"><summary>${esc(g.label)}<span>${g.prompts.filter(p => fits(p, c)).length}</span></summary><div class="pr-list">${g.prompts.filter(p => fits(p, c)).map(row).join("")}</div></details>`).join("")}
       <a class="pr-all" href="#prompts">${svg("sparkles")}All prompts and your own in the Prompts app</a>`;
   }
   let o = {};
