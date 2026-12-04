@@ -1,7 +1,7 @@
 // Keeps GooseOS's files on the device so it opens without internet.
 // Change VERSION whenever you publish an update (2.7 -> 2.8, and so on);
 // installed copies then show "An update is ready" and reload into the new version.
-const VERSION = "8.0";
+const VERSION = "8.1";
 const SHELL = `shell-${VERSION}`;
 const FONTS = "fonts";
 // Python for the Code app. Keep this in step with the version in js/apps/code/py-worker.js.
@@ -66,6 +66,7 @@ const FILES = [
   "js/apps/syllabus/syllabus.js",
   "js/apps/syllabus/syllabus.css",
   "js/apps/syllabus/scan.js",
+  "js/apps/syllabus/units.js",
   "js/apps/syllabus/pdftext.js",
   "js/apps/schedule/schedule.js",
   "js/apps/schedule/schedule.css",

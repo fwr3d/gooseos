@@ -2,8 +2,8 @@
 // into small dated steps between now and the due date.
 //
 // Saved through the shared store as items of app "milestones":
-//   { title, course, template, due (ms), deadlineKey?, blockedDays: [0-6], steps: [{ id, title, date (ms), estMin, done, kind?, topic?, part? (1 | 2, a heavy unit's two steps), rating? }], created, noUnits? }
-//   Exams in Deadlines plan themselves (see "exams plan themselves"): id "m-dl-<deadline id>", noUnits: true until the syllabus has units.
+//   { title, course, template, due (ms), deadlineKey?, blockedDays: [0-6], steps: [{ id, title, date (ms), estMin, done, kind?, topic?, part? (1 | 2, a heavy unit's two steps), rating? }], created, autoUnits? }
+//   Exams in Deadlines plan themselves (see "exams plan themselves"): id "m-dl-<deadline id>", autoUnits: the unit lines it was made with.
 //   Exam steps carry kind ("study" | "review"). Older plans may have "gather" | "first" | "quiz" | "practice" |
 //   "mistakes" | "cheat" | "night" | "again"; a finished "quiz" step there asks Got it / Shaky (rating "good" | "shaky").
 //   A Shaky study step adds one "again" step, { kind: "again", topic, ref: "step:<id>" }.
@@ -532,6 +532,9 @@ async function update(id, fn) {
 const sameCourse = (a, b) => String(a || "").replace(/\s+/g, "").toLowerCase() === String(b || "").replace(/\s+/g, "").toLowerCase();
 async function syllabusUnits(course, due) {
   if (!course || !due) return [];
+  // what your AI read off the syllabus wins (Syllabus Scanner → "Get exact units from your AI")
+  const ai = await (await import("../syllabus/units.js")).aiUnitsFor(course, due).catch(() => null);
+  if (ai && ai.length) return ai;
   const row = (await store.list("courses").catch(() => [])).find(r => r.data && sameCourse(r.data.code, course));
   const topics = (row && row.data.topics) || [];
   if (!topics.length) return [];
@@ -545,8 +548,9 @@ async function syllabusUnits(course, due) {
    Every exam in Deadlines that's due in the next 4 weeks and not done gets a plan on its own
    (id "m-dl-<deadline id>"), with one "Review <unit>" step per unit the syllabus has for it.
    A note in app "milestones-auto" ({ at }, keyed by deadline id) remembers it was made, so a plan
-   you delete stays deleted. A plan made before the syllabus had units (noUnits: true) gets them
-   once it does, as long as you haven't checked anything off or split it yourself. */
+   you delete stays deleted. The plan keeps the units it was made with (autoUnits), and when the
+   syllabus or your AI gives better ones later, it's rebuilt with them, as long as you haven't
+   checked anything off or changed the units yourself. */
 const AUTO = "milestones-auto", AUTO_AHEAD = 28 * 864e5;
 const isExam = d => d.type === "exam" || /\b(exam|midterm|test)\b/i.test(d.title || "")
   || (/\bfinal\b/i.test(d.title || "") && !/\b(project|paper|essay|report|presentation|draft|submission)\b/i.test(d.title || ""));
@@ -564,18 +568,26 @@ async function makeExamPlans() {
     if (done.has(id)) continue;
     const units = await syllabusUnits(d.course, d.due);
     await store.put(APP, "m-dl-" + id, { title: d.title, course: d.course || "", due: d.due, template: "exam", blockedDays: [...DEFAULT_BLOCKED],
-      steps: buildPlan("exam", now, d.due, DEFAULT_BLOCKED, { topics: units }), deadlineKey: key, created: now, ...(units.length ? {} : { noUnits: true }) });
+      steps: buildPlan("exam", now, d.due, DEFAULT_BLOCKED, { topics: unitList(units.join("\n")) }), deadlineKey: key, created: now, autoUnits: units });
     await store.put(AUTO, id, { at: now });
   }
 }
+// same units and sizes, in any order (missed steps roll forward, so step order can change)
+const sameLines = (a, b) => { const k = l => l.map(x => String(x).toLowerCase()).sort().join("\n"); return a.length === b.length && k(a) === k(b); };
 async function fillUnits(r, d) {
-  const m = r.data;
-  if (!m.noUnits || m.steps.some(s => s.done || s.topic)) return;
+  const m = r.data, was = m.autoUnits || (m.noUnits ? [] : null);
+  if (!was || m.steps.some(s => s.done)) return;
+  // you split it yourself: the units on the steps aren't the ones it was made with anymore
+  const mine = unitsOfSteps(m.steps.filter(s => s.kind === "study" && s.topic));
+  if (!sameLines(mine, was.map(l => unitLineOf(l)))) return;
   const units = await syllabusUnits(d.course, m.due || d.due);
-  if (!units.length) return;
+  if (!units.length || sameLines(units.map(l => unitLineOf(l)), mine)) return;
   const { noUnits, ...rest } = m;
-  await store.put(APP, r.id, { ...rest, steps: buildPlan("exam", Date.now(), m.due, m.blockedDays || DEFAULT_BLOCKED, { topics: units }) });
+  await store.put(APP, r.id, { ...rest, autoUnits: units,
+    steps: buildPlan("exam", Date.now(), m.due, m.blockedDays || DEFAULT_BLOCKED, { topics: unitList(units.join("\n")) }) });
 }
+/** A unit line as unitsOfSteps writes it ("Tuples (heavy)"), so typed and read-back lines compare. */
+const unitLineOf = l => { const [u] = unitList(l); return u ? (u.size === "normal" ? u.title : `${u.title} (${u.size})`) : l; };
 
 /** Units as the units box shows them, read back from a plan's steps: two parts make a heavy unit, 30 min a light one. */
 function unitsOfSteps(steps) {

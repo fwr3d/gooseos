@@ -1,7 +1,8 @@
 // Syllabus Scanner: paste a syllabus (or drop in its PDF), review what it found,
 // and import the deadlines into Deadline Hub (source "syllabus"). No-class days
-// go to Schedule's semester breaks, and grading weights go on the course.
-// Everything runs on the device.
+// go to Schedule's semester breaks, and grading weights go on the course. After import,
+// your AI can read the whole syllabus and send back each exam's units (units.js).
+// The scan itself runs on the device.
 import * as store from "../../store.js";
 import { svg, appIcon } from "../../icons.js";
 import { kit, appBar, label as kLabel } from "../kit.js";
@@ -292,9 +293,51 @@ async function doImport(course) {
   $("#sy-main").innerHTML = `<div class="ak-card sy-done"><span class="ak-dot">${appIcon("deadlines")}</span>
     <b>Imported ${picked.length} deadline${picked.length === 1 ? "" : "s"}${brk.length ? ` and ${brk.length} break${brk.length === 1 ? "" : "s"}` : ""}</b>
     <span class="ap-hint">They're in Deadlines, tagged “Syllabus”, and reminders will pick them up.${saved ? ` Grading weights are saved on ${esc(course.code)}.` : ""}${course && topics.length ? ` ${topics.length} class topic${topics.length === 1 ? "" : "s"} are ready as exam units in Milestones.` : ""}</span>
-    <div class="sy-done-acts"><a class="ak-solid" href="#deadlines">Open Deadlines</a>${saved ? `<a class="ak-ghost" href="#grades/${encodeURIComponent(course.id)}">Open Grades</a>` : ""}<button class="ak-ghost" id="sy-another">Scan another</button></div></div>`;
+    <div class="sy-done-acts"><a class="ak-solid" href="#deadlines">Open Deadlines</a>${saved ? `<a class="ak-ghost" href="#grades/${encodeURIComponent(course.id)}">Open Grades</a>` : ""}<button class="ak-ghost" id="sy-another">Scan another</button></div></div>
+    ${unitsCard()}`;
+  wireUnits(state.text, state.course, r.items.filter(i => i.on && i.type === "exam" && i.due));
   $("#sy-another").onclick = () => { state = { course: "", text: "", fileName: "", pages: 0, semStart: state.semStart, result: null, sel: 0 }; renderStart(); };
   ctx0.toast(`Imported ${picked.length} from the syllabus`);
+}
+
+/* ---------- step 4: exact exam units from your AI (units.js) ---------- */
+function unitsCard() {
+  return `<div class="ak-card sy-units" id="sy-units">
+    <b>Get exact exam units</b>
+    <span class="ap-hint">The scanner guesses each exam's units from dates. For the real list, let Claude read the whole syllabus. Every exam's review steps in Milestones then follow it, like “Review Tuples”.</span>
+    <ol class="sy-units-steps">
+      <li><span>Copy the prompt. It has your syllabus in it.</span><button class="ak-ghost" id="sy-u-go">${svg("copy")}Copy and open Claude</button></li>
+      <li><span>Paste Claude's answer here. It starts with GOOSEOS UNITS.</span></li>
+    </ol>
+    <textarea class="field sy-u-paste" id="sy-u-text" placeholder="GOOSEOS UNITS&#10;course: CS 18000&#10;exam: Midterm 1 | 2026-02-24&#10;Lists&#10;Tuples (heavy)"></textarea>
+    <span class="ap-err" id="sy-u-err"></span>
+    <div class="sy-done-acts"><button class="ak-solid" id="sy-u-save">${svg("check")}Save units</button></div>
+  </div>`;
+}
+function wireUnits(text, course, exams) {
+  const err = $("#sy-u-err");
+  $("#sy-u-go").onclick = async () => {
+    const [{ unitsPrompt }, { copyText }, { claudeUrl }, { openOutside }] = await Promise.all([
+      import("./units.js"), import("../milestones/workspace.js"), import("../milestones/prompts.js"), import("../kit.js")]);
+    const prompt = unitsPrompt({ course, text, exams });
+    const ok = await copyText(prompt);
+    openOutside(claudeUrl(prompt));
+    ctx0.toast(ok ? "Prompt copied. If it isn't typed in already, paste it into Claude." : "Couldn't copy the prompt.");
+    $("#sy-u-text").focus();
+  };
+  $("#sy-u-save").onclick = async () => {
+    const { parseUnits, saveUnits } = await import("./units.js");
+    const got = parseUnits($("#sy-u-text").value, course);
+    err.textContent = "";
+    if (!got.exams.length) { err.textContent = "No exams in that. Paste Claude's whole answer, from GOOSEOS UNITS down."; return; }
+    if (!got.course) { err.textContent = "Which class is this? Add a line like “course: CS 18000” at the top."; return; }
+    await saveUnits(got);
+    const n = got.exams.reduce((k, e) => k + e.units.length, 0);
+    $("#sy-units").innerHTML = `<b>Units saved</b><span class="ap-hint">${n} unit${n === 1 ? "" : "s"} across ${got.exams.length} exam${got.exams.length === 1 ? "" : "s"} for ${esc(got.course)}:
+      ${got.exams.map(e => `${esc(e.title)} (${esc(e.units.length)})`).join(", ")}. Exam plans in Milestones use them now, unless you've already started one or changed its units.</span>
+      <div class="sy-done-acts"><a class="ak-ghost" href="#milestones">Open Milestones</a></div>`;
+    ctx0.toast("Exam units saved");
+  };
 }
 
 /* ---------- app ---------- */
