@@ -1,5 +1,6 @@
-// Registration: plan next semester's classes. Your degree requirements live in one list (Claude reads
-// your degree audit into it, or you paste a list by hand; then you check classes off as you take them).
+// Registration: Autopilot plans every semester to graduation by your rules, then picks next semester's sections.
+// Your degree requirements live in one list (Claude reads your degree audit into it, or you paste a list by hand;
+// then you check classes off as you take them).
 // Draft next semester with section times and see clashes, missing prerequisites and your credit load
 // before your window opens. Reminders ping you when registration opens and before the last day to drop.
 //
@@ -24,7 +25,10 @@
 //          term = a semester after next you plan to take it ("Spring 2028"), or "" / missing
 //          (next semester's classes live in "plan" instead; changing the plan's term pulls in the ones set for it)
 //   "plan": { term: "Fall 2027", regOpens (ms) | null, regDone, dropBy (ms, 11:59 PM that day) | null, dropDone,
-//             courses: [{ id, code, name, credits, meetings: [{ id, days: "MWF", start: "09:30", end: "10:20" }] }] }
+//             courses: [{ id, code, name, credits, meetings: [{ id, days: "MWF", start: "09:30", end: "10:20" }],
+//                         sections: [{ id, name: "001", meetings }] (every way to take it, from Claude), section: the one picked }],
+//             rules: Autopilot's rules { grad: "Spring 2029" | "", load: "12-14"|"15-17"|"18+", early: "any"|"9"|"10",
+//                    fri: "normal"|"noon"|"off", summer: "no"|"yes", hard: "spread"|"fast" } }
 //   days use M T W R F S U (R = Thursday, U = Sunday), like Schedule.
 // A class in Schedule that isn't checked off counts as "taking now": it meets prerequisites for next term.
 import * as store from "../../store.js";
@@ -280,7 +284,6 @@ const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 const termName = p => `${cap(p.season)} ${p.year}`;
 const termKey = s => { const p = parseTerm(s); return p ? p.year * 4 + SEASON[p.season] : Infinity; };
 const shortTerm = s => { const p = parseTerm(s); return p ? `${cap(p.season)} ${String(p.year).slice(2)}` : s; };
-const tinyTerm = s => { const p = parseTerm(s); return p ? `${{ winter: "Win", spring: "Spr", summer: "Sum", fall: "Fall" }[p.season]} ${String(p.year).slice(2)}` : s; };
 const sameTerm = (a, b) => norm(a) === norm(b) || (termKey(a) !== Infinity && termKey(a) === termKey(b));
 /** The regular semester after this one (summers are skipped): Fall 2027 -> Spring 2028. */
 export function termAfter(s) {
@@ -329,6 +332,162 @@ function roadmap(reqs, plan, a) {
   });
   const lastReadable = [...names].reverse().find(n => termKey(n) !== Infinity);
   return { terms, more, grad: more ? "" : lastReadable || (termKey(plan.term) !== Infinity ? plan.term : ""), toGo: (plan.term || plan.courses.length ? 1 : 0) + terms.length + more };
+}
+
+/* ---------- autopilot ---------- */
+export const RULES = {
+  grad: { q: "Graduate by", opts: null },   // "" = whenever, else a semester name ("Spring 2029")
+  load: { q: "Credits each semester", opts: [["12-14", "12–14"], ["15-17", "15–17"], ["18+", "18+"]] },
+  early: { q: "Earliest class", opts: [["any", "Any time"], ["9", "After 9"], ["10", "After 10"]] },
+  fri: { q: "Fridays", opts: [["normal", "Normal"], ["noon", "Done by noon"], ["off", "Off"]] },
+  summer: { q: "Summer classes", opts: [["no", "No"], ["yes", "Yes"]] },
+  hard: { q: "Hard classes", opts: [["spread", "Spread them out"], ["fast", "Get them over with"]] },
+};
+const RULE_DEFAULTS = { grad: "", load: "15-17", early: "any", fri: "normal", summer: "no", hard: "spread" };
+const rulesOf = p => ({ ...RULE_DEFAULTS, ...(p.rules || {}) });
+const CAP = { "12-14": 14, "15-17": 17, "18+": 19 };
+/** The semester you register for next: in the fall it's spring, the rest of the year it's fall. */
+export function nextTermName(now = new Date()) { return now.getMonth() >= 8 ? `Spring ${now.getFullYear() + 1}` : `Fall ${now.getFullYear()}`; }
+/** Spring -> Summer -> Fall when summers count, else Spring -> Fall. */
+function stepTerm(t, summer) { const p = parseTerm(t); return summer && p && p.season === "spring" ? `Summer ${p.year}` : termAfter(t); }
+/** 300-level and up counts as hard: "CS 35400" -> 3, "CS 354" -> 3. */
+const level = code => { const m = String(code).match(/\s[A-Z]?(\d)\d{2}/); return m ? +m[1] : 0; };
+
+/**
+ * Lay every class you still need into semesters, by your rules. Classes already in next semester's plan
+ * and ones you set a semester for stay where they are; the rest go in as soon as their prerequisites are
+ * met, the ones that unlock the most first.
+ * -> { terms: [{ name, list: [{ code, name, credits, id, fixed }], cr }], grad, onTrack (null when "whenever"), news (classes it would move) }
+ */
+export function autopilot(reqs, plan, a, rules) {
+  const first = termKey(plan.term) !== Infinity ? plan.term : nextTermName();
+  const cap = CAP[rules.load] || 17, hardCap = rules.hard === "spread" ? 2 : 9, summer = rules.summer === "yes";
+  const onList = new Set(reqs.map(r => norm(r.code)));
+  const when = new Map();   // code -> semester index (-1 = done or taking)
+  for (const r of reqs) { const s = a.reqStates.get(r.id).state; if (s === "done" || s === "taking") when.set(norm(r.code), -1); }
+  const names = [first];
+  for (let i = 1; i < 16; i++) names.push(stepTerm(names[i - 1], summer));
+  const terms = names.map(name => ({ name, list: [], cr: 0, hard: 0 }));
+  const add = (i, x) => { const t = terms[i]; t.list.push(x); t.cr += +x.credits || 0; if (level(x.code) >= 3) t.hard++; when.set(norm(x.code), i); };
+  for (const c of plan.courses) if (!when.has(norm(c.code))) add(0, { code: c.code, name: c.name, credits: +c.credits || 0, fixed: true });
+  let left = [];
+  for (const r of reqs) {
+    if (when.has(norm(r.code))) continue;
+    const i = r.term ? names.findIndex(n => sameTerm(n, r.term)) : -1;
+    if (i > 0 && a.reqStates.get(r.id).state === "later") add(i, { code: r.code, name: r.name, credits: +r.credits || 0, id: r.id, fixed: true });
+    else left.push(r);
+  }
+  // how many classes wait on this one, all the way down
+  const deps = new Map(), memo = new Map();
+  for (const r of left) for (const p of r.prereqs) for (const c of choices(p)) { const k = norm(c); deps.set(k, [...(deps.get(k) || []), norm(r.code)]); }
+  const weight = (k, seen = new Set()) => { if (memo.has(k)) return memo.get(k); if (seen.has(k)) return 0; seen.add(k); const w = (deps.get(k) || []).reduce((n, d) => n + 1 + weight(d, seen), 0); memo.set(k, w); return w; };
+  left.sort((x, y) => weight(norm(y.code)) - weight(norm(x.code)) || (x.order ?? 0) - (y.order ?? 0));
+  const ready = (r, i) => r.prereqs.every(p => choices(p).some(c => { const k = norm(c); return !onList.has(k) || (when.has(k) && when.get(k) < i); }));
+  for (let i = 0; i < terms.length && left.length; i++) {
+    const t = terms[i], room = parseTerm(t.name)?.season === "summer" ? 7 : cap;
+    for (const r of [...left]) {
+      const cr = +r.credits || 0;
+      if (!ready(r, i) || (t.cr && t.cr + cr > room) || (level(r.code) >= 3 && t.hard >= hardCap)) continue;
+      add(i, { code: r.code, name: r.name, credits: cr, id: r.id, fixed: false });
+      left = left.filter(x => x !== r);
+    }
+    if (!t.list.length && left.length && !terms.slice(i + 1).some(x => x.list.length)) {   // stuck on a prerequisite loop: take the next one anyway
+      const r = left.shift(); add(i, { code: r.code, name: r.name, credits: +r.credits || 0, id: r.id, fixed: false });
+    }
+  }
+  const used = terms.filter(t => t.list.length);
+  const last = used.length ? used[used.length - 1].name : "";
+  const keep = terms.slice(0, terms.indexOf(used[used.length - 1]) + 1);
+  return { terms: keep, grad: last, unplaced: left.length, onTrack: rules.grad && last ? termKey(last) <= termKey(rules.grad) : null,
+    news: keep.flatMap((t, i) => t.list.filter(x => !x.fixed).map(x => ({ ...x, term: t.name, next: i === 0 }))) };
+}
+
+/** "Spring 2029" -> "May 2029", "Fall 2028" -> "Dec 2028" */
+const gradLabel = t => { const p = parseTerm(t); return p ? `${{ spring: "May", summer: "Aug", fall: "Dec", winter: "Jan" }[p.season]} ${p.year}` : t; };
+
+/** Every way to take next semester's classes with no overlaps, best fit for your rules first (at most 3). */
+export function schedules(courses, rules) {
+  const opts = courses.map(c => (c.sections && c.sections.length ? c.sections : [{ id: "", name: "", meetings: c.meetings || [] }]));
+  if (!opts.some(o => o.length > 1)) return [];
+  const early = rules.early === "any" ? 0 : +rules.early * 60;
+  const out = [];
+  let tried = 0;
+  const walk = (i, pick, slots) => {
+    if (tried > 20000) return;
+    if (i === opts.length) { tried++; out.push({ pick: [...pick], slots }); return; }
+    for (const s of opts[i]) {
+      const mine = (s.meetings || []).filter(m => m.days && m.start && m.end).map(m => ({ days: m.days, s: toMin(m.start), e: toMin(m.end) }));
+      if (mine.some(x => slots.some(y => [...x.days].some(d => y.days.includes(d)) && x.s < y.e && y.s < x.e))) continue;
+      pick.push(s); walk(i + 1, pick, [...slots, ...mine]); pick.pop();
+    }
+  };
+  walk(0, [], []);
+  const score = o => o.slots.reduce((n, x) => n
+    + (early && x.s < early ? 100 : 0)
+    + (x.days.includes("F") ? (rules.fri === "off" ? 100 : rules.fri === "noon" && x.e > 12 * 60 ? 60 : 0) : 0)
+    + (x.e > 17 * 60 ? 8 : 0), 0) + gaps(o.slots) / 30;
+  return out.map(o => ({ ...o, score: score(o) })).sort((x, y) => x.score - y.score).slice(0, 3).map(o => ({ ...o, facts: factsOf(o.slots, rules) }));
+}
+/** Minutes of waiting between classes over the week. */
+function gaps(slots) {
+  let n = 0;
+  for (const d of "MTWRF") {
+    const day = slots.filter(x => x.days.includes(d)).sort((x, y) => x.s - y.s);
+    for (let i = 1; i < day.length; i++) n += Math.max(0, day[i].s - day[i - 1].e);
+  }
+  return n;
+}
+function factsOf(slots, rules) {
+  const clock = m => fmtTime(`${pad(Math.floor(m / 60))}:${pad(m % 60)}`);
+  const first = Math.min(...slots.map(x => x.s)), fri = slots.filter(x => x.days.includes("F")), last = Math.max(...slots.map(x => x.e));
+  const early = rules.early === "any" ? 0 : +rules.early * 60;
+  const out = [];
+  if (slots.length) out.push({ ok: !early || first >= early, t: `Starts ${clock(first)} at the earliest` });
+  out.push(fri.length ? { ok: rules.fri === "normal" || (rules.fri === "noon" && Math.max(...fri.map(x => x.e)) <= 12 * 60), t: `Friday done ${clock(Math.max(...fri.map(x => x.e)))}` } : { ok: true, t: "Fridays off" });
+  if (slots.length) out.push({ ok: last <= 17 * 60, t: `Latest class ends ${clock(last)}` });
+  return out;
+}
+
+/** The prompt for section times: you paste your school's class search results under it. */
+export function sectionsPrompt(term, courses) {
+  return `I'm picking sections for ${term || "next semester"}. Below this message I'll paste the class search results from my school's registration site for these classes: ${courses.map(c => c.code).join(", ")}.
+
+Read them and reply with ONLY this block, nothing before or after it:
+
+GOOSEOS SECTIONS
+CS 25100 | 001 | MWF 09:30-10:20; T 13:30-15:20
+CS 25100 | 002 | MWF 11:30-12:20; R 13:30-15:20
+
+Rules:
+- One line for each way to take a class: code | section | meeting times.
+- If the lecture and the lab or recitation are picked separately, write each lecture + lab pair as its own line, with both sections in the middle field (like 001/L03). At most 10 lines a class.
+- Meeting times: days with M T W R F S U (R is Thursday), then 24-hour start-end. Separate meetings with semicolons.
+- Leave out sections that are full or closed if the results say so, and ones with no set time.
+- Use the class codes exactly as I wrote them above.`;
+}
+/** Claude's GOOSEOS SECTIONS block -> Map(code -> [{ id, name, meetings }]), or null without the header. */
+export function parseSections(text) {
+  const lines = String(text || "").split(/\r?\n/).map(l => l.trim());
+  const at = lines.findIndex(l => /^GOOSEOS SECTIONS\b/i.test(l));
+  if (at < 0) return null;
+  const out = new Map();
+  const hm = (h, m, ap) => { h = +h; if (ap) { ap = ap.toLowerCase(); if (ap === "pm" && h < 12) h += 12; if (ap === "am" && h === 12) h = 0; } return `${pad(h)}:${m}`; };
+  for (const l of lines.slice(at + 1)) {
+    const f = l.split("|").map(s => s.trim());
+    if (f.length < 3) continue;
+    const code = cleanCode(f[0]);
+    if (!code) continue;
+    const meetings = [];
+    for (const part of f.slice(2).join(" ").split(/;/)) {
+      const m = part.match(/\b([MTWRFSU]{1,7})\s+(\d{1,2}):(\d{2})\s*(am|pm)?\s*[-–]\s*(\d{1,2}):(\d{2})\s*(am|pm)?/i);
+      if (m) meetings.push({ id: uid(), days: m[1].toUpperCase(), start: hm(m[2], m[3], m[4] || m[7]), end: hm(m[5], m[6], m[7]) });
+    }
+    if (!meetings.length) continue;
+    const k = norm(code);
+    if (!out.has(k)) out.set(k, []);
+    out.get(k).push({ id: uid(), name: f[1], meetings });
+  }
+  return out;
 }
 
 /* ---------- for Today and Reminders ---------- */
@@ -415,7 +574,7 @@ function planCard(p, a, cl) {
   const rows = a.courses.map((c, i) => {
     const warn = c.already ? "Already done" : c.takingNow ? "You're taking it now" : c.missing.length ? `Needs ${c.missing.join(", ")} first` : "";
     const inClash = cl.some(x => x.a.course.id === c.id || x.b.course.id === c.id);
-    const sub = [c.req && c.req.group, meetLine(c) || "No section times yet"].filter(Boolean).join(" · ");
+    const sub = [c.req && c.req.group, meetLine(c) || (c.sections && c.sections.length ? plural(c.sections.length, "section") + " to pick from" : "No section times yet")].filter(Boolean).join(" · ");
     const abbr = (c.code.match(/^[A-Z]+/) || ["?"])[0].slice(0, 2);
     return `<div class="rg-pc${warn ? " warn" : ""}" data-cid="${esc(c.id)}">
       <span class="rg-av" style="--c:${COLORS[i % COLORS.length]}" aria-hidden="true">${esc(abbr)}</span>
@@ -442,37 +601,6 @@ function planCard(p, a, cl) {
   </section>`;
 }
 
-/** The big number and one bar per semester: done, now, next, then the rest up to graduation. */
-function heroCard(p, a, road) {
-  if (!a.total) return "";
-  const past = a.doneCr ? Math.min(8, Math.max(1, Math.round(a.doneCr / PER_TERM))) : 0;
-  const items = [];
-  if (past) items.push({ span: past, cls: "done", label: `${credits(a.doneCr)} done` });
-  if (a.nowCr) items.push({ span: 1, cls: "now", label: "Now" });
-  if (p.term || p.courses.length) items.push({ span: 1, cls: "next", label: p.term ? tinyTerm(p.term) : "Next" });
-  for (const t of road.terms) items.push({ span: 1, cls: t.list.length ? "later" : "empty", label: tinyTerm(t.name) });
-  for (let i = 0; i < road.more; i++) items.push({ span: 1, cls: "empty", label: "" });
-  const cols = items.reduce((n, x) => n + x.span, 0);
-  const line = [road.toGo ? plural(road.toGo, "semester") + " to go" : "", road.grad ? `graduate after ${esc(road.grad)}` : ""].filter(Boolean).join(" · ");
-  return `<section class="rg-hero" aria-label="Degree progress">
-    <div class="rg-big"><b>${+a.doneCr}<span>/${+a.total}</span></b><span>credits${line ? ` · ${line}` : ""}</span></div>
-    ${cols ? `<div class="rg-track" style="grid-template-columns:repeat(${cols},minmax(0,1fr))" role="img" aria-label="${esc(items.map(x => x.label).filter(Boolean).join(", "))}">
-      ${items.map(x => `<div class="rg-seg ${x.cls}" style="grid-column:span ${x.span}"><div class="rg-bars">${"<i></i>".repeat(x.span)}</div><span>${esc(x.label)}</span></div>`).join("")}
-    </div>` : ""}
-  </section>`;
-}
-
-/** Semesters after next, then what's still needed, then the dates. */
-function laterCard(road) {
-  if (!road.terms.length && !road.more) return "";
-  const rows = road.terms.map(t => `<button class="rg-later" data-term="${esc(t.name)}">
-      <span class="grow"><b>${esc(t.name)}</b><span>${t.list.length ? esc(t.list.map(r => r.code).join(", ")) : "Nothing yet"}</span></span>
-      <span class="rg-cr">${credits(t.cr)}</span>${svg("chevronRight")}
-    </button>`).join("");
-  const more = road.more ? `<div class="rg-later static"><span class="grow"><b>About ${plural(road.more, "more semester")}</b><span>Name next semester to lay them out</span></span></div>` : "";
-  return `<section class="rg-side">${label("After that")}<div class="ap-card rg-laters">${rows}${more}</div></section>`;
-}
-
 /** Before any requirements: where "Still needed" goes, asking for the degree audit. */
 function pasteCard() {
   return `<section class="rg-side">${label("Still needed")}<div class="ap-card rg-needs rg-ask">
@@ -482,19 +610,98 @@ function pasteCard() {
   </div></section>`;
 }
 
+/** Credits for each requirement group: done, taking now, planned, and what's left to place. */
 function needCard(reqs, a) {
   const groups = [];
   for (const r of reqs) {
-    const g = r.group || "Other";
+    const g = r.group || "Other", cr = +r.credits || 0;
     let x = groups.find(y => y.name === g);
-    if (!x) groups.push(x = { name: g, left: 0, open: 0 });
+    if (!x) groups.push(x = { name: g, need: 0, done: 0, now: 0, plan: 0 });
     const s = a.reqStates.get(r.id).state;
-    if (s !== "done" && s !== "taking") x.left++;
-    if (s === "ready" || s === "locked") x.open++;
+    x.need += cr;
+    if (s === "done") x.done += cr; else if (s === "taking") x.now += cr; else if (s !== "ready" && s !== "locked") x.plan += cr;
   }
-  return `<section class="rg-side">${label("Still needed")}<div class="ap-card rg-needs">
-    ${groups.map(g => `<button class="rg-need" data-group="${esc(g.name)}"><span class="grow">${esc(g.name)}</span><span class="rg-cr">${g.left ? `${g.left} left${g.open && g.open < g.left ? ` · ${g.open} not planned` : ""}` : "Done"}</span></button>`).join("")}
+  const w = (n, of) => `${of ? Math.round(n / of * 1000) / 10 : 0}%`;
+  return `<section class="rg-side">${label("Credits by requirement")}<div class="ap-card rg-needs">
+    ${groups.map(g => {
+      const left = g.need - g.done - g.now - g.plan;
+      return `<button class="rg-need" data-group="${esc(g.name)}">
+        <span class="rg-need-t"><span class="grow">${esc(g.name)}</span><span class="rg-cr">${+(g.done + g.now + g.plan).toFixed(1)} of ${credits(g.need)}</span></span>
+        <span class="rg-gbar" aria-hidden="true"><i style="width:${w(g.done, g.need)}"></i><i class="now" style="width:${w(g.now, g.need)}"></i><i class="plan" style="width:${w(g.plan, g.need)}"></i></span>
+        <span class="rg-need-s${left > 0 ? "" : " ok"}">${left > 0 ? `${credits(left)} not placed yet` : g.done >= g.need ? "Done" : "All placed"}</span>
+      </button>`;
+    }).join("")}
+    <div class="rg-key"><span><i></i>Done</span><span><i class="now"></i>Taking now</span><span><i class="plan"></i>Planned</span></div>
   </div></section>`;
+}
+
+/** Five day columns with each class as a block; slots = [{ days, s, e, n }] (n = which class, for its color). */
+function miniWeek(slots) {
+  const from = Math.min(8 * 60, ...slots.map(x => Math.floor(x.s / 60) * 60)), to = Math.max(18 * 60, ...slots.map(x => Math.ceil(x.e / 60) * 60)), span = to - from;
+  return `<div class="rg-mini" aria-hidden="true">${[..."MTWRF"].map(d => `<div><span>${DAY_SHORT[d]}</span><div class="rg-mini-day">${slots.filter(x => x.days.includes(d))
+    .map(x => `<i style="top:${((x.s - from) / span * 100).toFixed(1)}%;height:${((x.e - x.s) / span * 100).toFixed(1)}%;background:${COLORS[x.n % COLORS.length]}"></i>`).join("")}</div></div>`).join("")}</div>`;
+}
+
+let lastSched = [];   // the schedule options on screen, for "Use this one"
+/** Autopilot: your rules on the left; the plan to graduation and next semester's best schedules on the right. */
+function autoCard(p, reqs, auto, rules) {
+  const chip = (k, v, t) => `<button type="button" data-rule="${k}" data-val="${esc(v)}" aria-pressed="${rules[k] === v}">${esc(t)}</button>`;
+  const first = termKey(p.term) !== Infinity ? p.term : nextTermName();
+  const gradOpts = [];
+  for (let t = first, i = 0; i < 10; i++, t = termAfter(t)) gradOpts.push(t);
+  const ruleRows = Object.entries(RULES).map(([k, r]) => `<div class="rg-rule"><span>${r.q}</span>${k === "grad"
+    ? `<select class="rg-grad" id="rg-grad" aria-label="Graduate by"><option value="">Whenever</option>${gradOpts.map(t => `<option value="${esc(t)}"${sameTerm(t, rules.grad) ? " selected" : ""}>${gradLabel(t)}</option>`).join("")}</select>`
+    : `<div class="rg-opts" role="group" aria-label="${r.q}">${r.opts.map(([v, t]) => chip(k, v, t)).join("")}</div>`}</div>`).join("");
+  let out;
+  if (!reqs.length) {
+    out = `<div class="rg-head"><span class="rg-over">Autopilot</span><h2>Add your degree audit and it lays out every semester to graduation.</h2></div>
+      <div><button class="ak-solid" data-paste>${svg("fileText")}Add my audit</button></div>`;
+  } else {
+    const late = auto.onTrack === false, sems = auto.terms.length;
+    const over = auto.onTrack === true ? `<span class="rg-over ok">On track</span>` : late ? `<span class="rg-over warn">A semester or more late</span>` : `<span class="rg-over">Autopilot</span>`;
+    // late because of a prerequisite chain, not because the semesters are full?
+    const lastT = auto.terms[auto.terms.length - 1], prevT = auto.terms[auto.terms.length - 2];
+    let chain = "";
+    if (late && prevT) for (const x of lastT.list) {
+      const r = reqs.find(y => norm(y.code) === norm(x.code));
+      const wait = r && r.prereqs.flatMap(choices).find(c => prevT.list.some(z => norm(z.code) === norm(c)));
+      if (wait) { chain = `${x.code} has to wait for ${wait}, so it can't come sooner.`; break; }
+    }
+    const sub = late ? `That's after ${gradLabel(rules.grad)}. ${chain || "Allow more credits a semester or summer classes."}`
+      : `${plural(sems, "semester")} to go${auto.unplaced ? ` · ${plural(auto.unplaced, "class")} couldn't fit` : ""}`;
+    const path = auto.terms.map((t, i) => `<button class="rg-sem${i ? "" : " next"}" ${i ? `data-term="${esc(t.name)}"` : `data-goto-plan`}>
+        <span class="rg-sem-h"><b>${esc(t.name)}</b><span>${credits(t.cr)}</span></span>
+        <span class="rg-sem-l">${t.list.length ? t.list.map(x => x.fixed ? esc(x.code) : `<em>${esc(x.code)}</em>`).join(", ") : "Nothing yet"}</span>
+      </button>`).join("");
+    const nNew = auto.news.length;
+    const apply = nNew ? `<div class="rg-apply"><button class="ak-solid" id="rg-apply">${svg("check")}Use this plan</button><span>Puts ${plural(nNew, "class")} in your semesters (the ones in <em>italics</em>). Change any of them after.</span></div>`
+      : `<div class="rg-apply"><span>Every class has a semester. Change a rule and it plans again.</span></div>`;
+    let sched = "";
+    if (p.courses.length) {
+      lastSched = schedules(p.courses, rules);
+      const term = esc(p.term || "Next semester");
+      if (lastSched.length) {
+        sched = `<div class="rg-scheds"><div class="rg-scheds-h"><h3>${term} schedules</h3><button class="link-btn" id="rg-sections">Update section times</button></div><div class="rg-sched-grid">${lastSched.map((o, i) => {
+          const using = o.pick.every((s, j) => p.courses[j].section === s.name && s.name);
+          const slots = o.pick.flatMap((s, j) => (s.meetings || []).filter(m => m.days && m.start && m.end).map(m => ({ days: m.days, s: toMin(m.start), e: toMin(m.end), n: j })));
+          return `<article class="rg-sched${i ? "" : " best"}">
+            <div class="rg-sched-h"><b>Option ${"ABC"[i]}</b>${i ? "" : `<span class="ak-chip green">Best fit</span>`}</div>
+            ${miniWeek(slots)}
+            <ul>${o.facts.map(f => `<li class="${f.ok ? "ok" : "meh"}">${svg(f.ok ? "check" : "minus")}${esc(f.t)}</li>`).join("")}</ul>
+            <span class="rg-sched-secs">${o.pick.map((s, j) => s.name ? `${esc(p.courses[j].code)} ${esc(s.name)}` : "").filter(Boolean).join(" · ")}</span>
+            ${using ? `<span class="ak-chip purple rg-using">In your plan</span>` : `<button class="${i ? "ak-ghost" : "ak-solid"}" data-sched="${i}">Use this one</button>`}
+          </article>`;
+        }).join("")}</div></div>`;
+      } else {
+        sched = `<div class="rg-scheds rg-sched-ask"><b>Let Autopilot pick your sections</b><span>Paste your school's class search results for ${esc(p.courses.map(c => c.code).join(", "))}. Claude reads every section, then Autopilot shows the weeks that fit your rules best.</span>
+          <div><button class="ak-ghost" id="rg-sections">${svg("clock")}Find section times</button></div></div>`;
+      }
+    }
+    out = `<div class="rg-head">${over}<h2>You graduate ${esc(gradLabel(auto.grad) || "—")}.</h2><span class="rg-head-s">${esc(sub)}</span></div>
+      <div class="rg-path">${path}</div>${apply}${sched}`;
+  }
+  return `<section class="rg-auto"><div class="rg-rules"><span class="rg-over">Your rules</span><h2>Tell it how you want your semesters. It plans every one.</h2>${ruleRows}</div>
+    <div class="rg-auto-out">${out}</div></section>`;
 }
 
 function datesCard(p, now) {
@@ -564,14 +771,14 @@ async function render() {
   const st = $("#rg-status");
   const statusText = p.regOpens && !p.regDone ? (p.regOpens <= now ? "Registration is open" : `Opens ${inWhen(p.regOpens, now).replace("in ", "in ")}`) : p.courses.length ? `${plural(p.courses.length, "class")} planned` : "";
   if (st) { st.textContent = statusText; st.hidden = !statusText; }
-  const road = roadmap(reqs, p, a);
+  const road = roadmap(reqs, p, a), rules = rulesOf(p), auto = autopilot(reqs, p, a, rules);
   const y = $(".ap-scroll").scrollTop;
-  $("#rg-body").innerHTML = `${heroCard(p, a, road)}
-    <div class="rg-cols"><div class="rg-left">${planCard(p, a, cl)}</div>
-    <div class="rg-right">${laterCard(road)}${reqs.length ? needCard(reqs, a) : pasteCard()}${datesCard(p, now)}</div></div>
+  $("#rg-body").innerHTML = `${autoCard(p, reqs, auto, rules)}
+    <div class="rg-cols"><div class="rg-left" id="rg-plan-col">${planCard(p, a, cl)}</div>
+    <div class="rg-right">${reqs.length ? needCard(reqs, a) : pasteCard()}${datesCard(p, now)}</div></div>
     ${reqs.length ? reqsCard(reqs, a) : ""}`;
   $(".ap-scroll").scrollTop = y;
-  wire(reqs, p, road);
+  wire(reqs, p, road, auto);
 }
 
 /** A requirement you still have to pick a class for. */
@@ -601,8 +808,34 @@ async function planNext(r) {
   if (ctx0 && ctx0.toast) ctx0.toast(`${r.code} added to ${q.term || "next semester"}. Tap it to add section times.`);
 }
 
-function wire(reqs, p, road) {
+function wire(reqs, p, road, auto) {
   const on = (sel, ev, f) => root.querySelectorAll(sel).forEach(el => el.addEventListener(ev, f));
+  const setRule = async (k, v) => { const q = await loadPlan(); q.rules = { ...rulesOf(q), [k]: v }; await savePlan(q); render(); };
+  on("[data-rule]", "click", e => setRule(e.currentTarget.dataset.rule, e.currentTarget.dataset.val));
+  const grad = $("#rg-grad"); if (grad) grad.onchange = () => setRule("grad", grad.value);
+  on("[data-paste]", "click", pasteSheet);
+  on("[data-goto-plan]", "click", () => $("#rg-plan-col").scrollIntoView({ behavior: "smooth", block: "start" }));
+  const apply = $("#rg-apply");
+  if (apply) apply.onclick = async () => {
+    const q = await loadPlan();
+    if (!q.term && auto.terms[0]) q.term = auto.terms[0].name;
+    for (const x of auto.news) {
+      const r = reqs.find(y => y.id === x.id);
+      if (!r) continue;
+      if (x.next) { if (!q.courses.some(c => norm(c.code) === norm(r.code))) q.courses.push({ id: uid(), code: r.code, name: r.name || "", credits: +r.credits || 3, meetings: [] }); }
+      else { const { id, ...data } = r; await store.put(APP, id, { ...data, term: x.term }); }
+    }
+    await savePlan(q); render();
+    if (ctx0 && ctx0.toast) ctx0.toast(`${plural(auto.news.length, "class")} planned through ${auto.grad}.`);
+  };
+  on("[data-sched]", "click", async e => {
+    const o = lastSched[+e.currentTarget.dataset.sched]; if (!o) return;
+    const q = await loadPlan();
+    q.courses = q.courses.map((c, j) => o.pick[j] && o.pick[j].name ? { ...c, section: o.pick[j].name, meetings: o.pick[j].meetings.map(m => ({ ...m, id: uid() })) } : c);
+    await savePlan(q); render();
+    if (ctx0 && ctx0.toast) ctx0.toast("Sections set. Your week is below.");
+  });
+  const secs = $("#rg-sections"); if (secs) secs.onclick = sectionsSheet;
   const term = $("#rg-term");
   term.onchange = async () => {
     const q = await loadPlan(), name = term.value.trim();
@@ -848,6 +1081,49 @@ CS 25100 | Data Structures | 3 | todo | CS 18200"></textarea>
   });
 }
 
+/** Every section of next semester's classes, read by Claude from your school's class search. */
+async function sectionsSheet() {
+  const p = await loadPlan();
+  if (!p.courses.length) return;
+  sheet(`<h2>Section times</h2>
+    <ol class="rg-steps">
+      <li><span><b>Search your classes on the registration site.</b> Look up ${esc(p.courses.map(c => c.code).join(", "))} for ${esc(p.term || "next semester")}. Copy the results, or take screenshots.</span></li>
+      <li><span><b>Have Claude read them.</b> This copies a prompt and opens Claude. Paste the results under it and send.</span>
+        <button type="button" class="ak-ghost" data-claude>${svg("copy")}Copy prompt and open Claude</button></li>
+      <li><span><b>Paste Claude's answer here.</b> It starts with GOOSEOS SECTIONS.</span></li>
+    </ol>
+    <textarea class="field rg-paste" name="text" rows="7" spellcheck="false" placeholder="GOOSEOS SECTIONS
+CS 25100 | 001 | MWF 09:30-10:20; T 13:30-15:20"></textarea>
+    <div class="rg-preview" data-preview></div>
+    <div class="acts"><span></span><span class="rg-acts-r"><button type="button" class="pill-btn secondary" data-cancel>Cancel</button><button class="pill-btn" data-go disabled>Save sections</button></span></div>`,
+  async f => {
+    const got = parseSections(f.text.value);
+    if (!got || !got.size) return false;
+    const q = await loadPlan();
+    let n = 0;
+    q.courses = q.courses.map(c => { const s = got.get(norm(c.code)); if (!s) return c; n++; return { ...c, sections: s, section: "" }; });
+    await savePlan(q);
+    if (ctx0 && ctx0.toast) ctx0.toast(`Sections for ${plural(n, "class")}. Pick a schedule up top.`);
+  },
+  f => {
+    const prev = f.querySelector("[data-preview]"), go = f.querySelector("[data-go]");
+    f.text.addEventListener("input", () => {
+      const got = parseSections(f.text.value);
+      if (!got) { go.disabled = true; prev.innerHTML = f.text.value.trim() ? `<span class="ap-err">Paste Claude's whole answer, starting with GOOSEOS SECTIONS.</span>` : ""; return; }
+      const rows = p.courses.map(c => { const s = got.get(norm(c.code)); return `<span class="${s ? "" : "done"}"><b>${esc(c.code)}</b><em>${s ? plural(s.length, "section option") : "Not in the answer: keeps the times you typed"}</em></span>`; }).join("");
+      go.disabled = !p.courses.some(c => got.has(norm(c.code)));
+      prev.innerHTML = `<div class="rg-prev-list">${rows}</div>`;
+    });
+    f.querySelector("[data-claude]").onclick = async () => {
+      const [{ copyText }, { claudeUrl }] = await Promise.all([import("../milestones/workspace.js"), import("../milestones/prompts.js")]);
+      const prompt = sectionsPrompt(p.term, p.courses), ok = await copyText(prompt);
+      openOutside(claudeUrl(prompt));
+      if (ctx0 && ctx0.toast) ctx0.toast(ok ? "Prompt copied. Paste the class search results under it in Claude." : "Couldn't copy the prompt.");
+      f.text.focus();
+    };
+  });
+}
+
 /** Swap the requirements list for the audit's. Classes on both keep their id and any semester you picked. */
 async function importAudit(reqs, audit) {
   const have = new Map(reqs.map(r => [norm(r.code), r])), keep = new Set();
@@ -893,7 +1169,8 @@ async function courseSheet(id) {
     const bad = meetings.find(m => m.days && m.start && m.end && toMin(m.end) <= toMin(m.start));
     if (bad) { f.querySelector("[data-err]").textContent = "A section ends before it starts."; return false; }
     const req = reqs.find(r => norm(r.code) === norm(code));
-    const data = { id: c ? c.id : uid(), code, name: f.name.value.trim() || (req ? req.name : ""), credits: Math.max(0, +f.credits.value || 0),
+    const same = c && norm(c.code) === norm(code);   // a renamed class drops the old class's sections
+    const data = { ...(same ? { sections: c.sections, section: c.section } : {}), id: c ? c.id : uid(), code, name: f.name.value.trim() || (req ? req.name : ""), credits: Math.max(0, +f.credits.value || 0),
       meetings: meetings.filter(m => m.days && m.start && m.end) };
     if (c) q.courses = q.courses.map(x => x.id === c.id ? data : x); else q.courses.push(data);
     await savePlan(q);
