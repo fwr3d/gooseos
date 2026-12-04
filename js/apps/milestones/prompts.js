@@ -4,7 +4,8 @@
 //   questions  numbered questions + "## Answers", so Practice can quiz you and track Shaky marks
 //   note       anything else worth keeping next to the work (plans, feedback, drafts)
 // Every prompt carries what GooseOS already knows (class, what it is, when it's due, the step,
-// the exam's topics, the questions you marked shaky, the files you attached), so the answer
+// the exam's topics, the questions you marked shaky, the files you attached, the class syllabus
+// from the Prompts app's Syllabi tab), so the answer
 // fits this exact assignment instead of being generic.
 //
 //   openPrompts(root, { m, step, docs, att, toast, save(doc) → id, onSaved(id) })
@@ -12,6 +13,7 @@ import { svg } from "../../icons.js";
 import * as store from "../../store.js";
 import { parseQuestions, copyText } from "./workspace.js";
 import { openOutside } from "../kit.js";
+import { syllabusOf, syllabusBlock } from "../prompts/syllabi.js";
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const list = xs => xs.map(x => `- ${x}`).join("\n");
@@ -50,7 +52,7 @@ export function promptContext(m, step, docs = [], att = []) {
   const have = docs.filter(d => d.kind === "questions").flatMap(d => parseQuestions(d.body).map(q => q.q.replace(/\s+/g, " ").slice(0, 120))).slice(0, 25);
   const mins = m.steps.filter(s => !s.done).reduce((n, s) => n + (s.estMin || 0), 0);
   return { m, step, kind: m.template || "custom", course, what, when, topic, topics, shaky: shaky.slice(0, 15), files, open, math, code,
-    exam: m.template === "exam", solid: rated("good"), weak: rated("shaky"), have, mins, lang: langOf(hay) };
+    exam: m.template === "exam", solid: rated("good"), weak: rated("shaky"), have, mins, lang: langOf(hay), syllabus: syllabusOf(course) };
 }
 /** The programming language a class uses, when its name, topics or files say so. */
 function langOf(hay) {
@@ -267,20 +269,24 @@ export function buildPrompt(p, c, { file = "", opts = null } = {}) {
   if (c.step && c.step.rating === "shaky") lines.push(`I rated ${c.topic} as shaky, so don't skip the basics.`);
   if (p.mat && c.files.length) lines.push(`I'm attaching my class materials (${andList(c.files)}). Base your answer on them and match how my class does things.`);
   else if (p.mat) lines.push("If I attach slides, notes or the assignment, base your answer on them and match how my class does things.");
+  if (c.syllabus) lines.push(`My ${c.course} syllabus is at the end of this message. Use it for what the class covers, when, and how it's graded.`);
   // no topics and nothing to go on: make the guesses visible instead of quietly generic
-  if (c.exam && !c.topics.length && !c.step && !c.files.length && p.id !== "shaky")
+  if (c.exam && !c.topics.length && !c.step && c.syllabus && p.id !== "shaky") lines.push("I haven't listed the topics, so take them from the syllabus: what it says this exam covers.");
+  else if (c.exam && !c.topics.length && !c.step && !c.files.length && p.id !== "shaky")
     lines.push(`I haven't listed the topics. Use what a ${c.course || "college"} course usually covers by this point${p.live ? ", and ask me what's on the exam before the first question" : ', and start with a short "> [!note]" listing the topics you assumed, so I can check them'}.`);
   if (fresh && c.have.length && p.id !== "shaky") lines.push("I already have these questions, so don't repeat them:", list(c.have));
   lines.push("", ...p.body(c, o), "");
   if (p.live) {
     // a live quiz happens in the chat; what you missed comes back as practice questions
     lines.push(`When we're done, ${file ? `give me a downloadable markdown file named ${file} with` : "write out"} every question I missed or wasn't sure about, with the right answers. ${formatFor(p, c, o)} Put only the questions and answers in it, no intro or sign-off.`);
+    if (c.syllabus) lines.push(...syllabusBlock(c.syllabus));
     return lines.join("\n").replace(/\n{3,}/g, "\n\n");
   }
   lines.push(formatFor(p, c, o));
   lines.push(file
     ? `Give it to me as a downloadable markdown file named ${file}. Put only the document itself in the file, no intro or sign-off.`
     : "Reply with only the document itself, no intro or sign-off, so I can save it straight into my notes.");
+  if (c.syllabus) lines.push(...syllabusBlock(c.syllabus));
   return lines.join("\n").replace(/\n{3,}/g, "\n\n");
 }
 /** The default prompt for a doc kind (the doc editor's "Copy a prompt" link). */
@@ -336,7 +342,7 @@ export function openPrompts(root, { m, step, docs, att, toast, save, onSaved }) 
     cur = p; run = null; o = optionsFor(p, c);
     const file = fileFor(p, c), text = buildPrompt(p, c, { file, opts: o }), blanks = (text.match(/\[[^\]]+\]/g) || []).length;
     sheet.innerHTML = `<div class="pr-h"><button class="icon-btn" data-back aria-label="All prompts">${svg("chevronLeft")}</button><h2>${esc(p.label)}</h2><button class="icon-btn" data-x aria-label="Close">${svg("x")}</button></div>
-      <span class="pr-hint">For ${esc(c.step ? `${c.topic} · ${c.m.title}` : c.m.title)}${blanks ? `. Fill in the part${blanks === 1 ? "" : "s"} in [brackets] in Claude` : ""}${p.mat && c.files.length ? `, and attach ${esc(andList(c.files))}` : ""}.</span>
+      <span class="pr-hint">For ${esc(c.step ? `${c.topic} · ${c.m.title}` : c.m.title)}${blanks ? `. Fill in the part${blanks === 1 ? "" : "s"} in [brackets] in Claude` : ""}${p.mat && c.files.length ? `, and attach ${esc(andList(c.files))}` : ""}.${c.syllabus ? ` Your ${esc(c.course)} syllabus is added at the end.` : ""}</span>
       ${optionsHtml(p, o, c)}
       <textarea class="field pr-text" aria-label="Prompt" spellcheck="false">${esc(text)}</textarea>
       <div class="pr-acts"><button class="pill-btn secondary" data-copy>${svg("copy")}Copy</button><button class="pill-btn" data-go>${svg("sparkles")}Make it in Claude</button></div>

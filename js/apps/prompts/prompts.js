@@ -7,6 +7,7 @@
 //               waiting on Claude or just came back
 //   Library:    every built-in prompt (the same ones Milestones uses), by kind of work
 //   Yours:      prompts you write yourself, with blanks GooseOS fills in ({topic}, {class}…)
+//   Syllabi:    one syllabus per class (syllabi.js), sent along with every prompt for that class
 //
 // Saved items (app "prompts"):
 //   "u-…": a prompt of yours { name, text, out ("guide" | "questions" | "note"), uses, created, updated }
@@ -18,7 +19,8 @@ import * as store from "../../store.js";
 import * as files from "../../files.js";
 import { svg } from "../../icons.js";
 import { kit, appBar, appDot, label, openOutside, ask } from "../kit.js";
-import { courseColor } from "../deadlines/deadlines.js";
+import { courseColor, knownCourses } from "../deadlines/deadlines.js";
+import { loadSyllabi, saveSyllabus, removeSyllabus, fileText, keyOf } from "./syllabi.js";
 import { loadMilestones } from "../milestones/milestones.js";
 import { listDocs, saveDoc, parseQuestions, copyText } from "../milestones/workspace.js";
 import { GROUPS, OUT, homeGroup, fits, promptContext, buildPrompt, claudeUrl, optionsFor, optionsHtml, pickOption, rememberOptions } from "../milestones/prompts.js";
@@ -81,7 +83,7 @@ async function ctxFor(m) {
 }
 async function load() {
   let att = [];
-  [ms, runs, mine, att] = await Promise.all([loadMilestones().catch(() => []), loadRuns(), loadMine(), files.list({ scope: "milestone" }).catch(() => [])]);
+  [ms, runs, mine, att] = await Promise.all([loadMilestones().catch(() => []), loadRuns(), loadMine(), files.list({ scope: "milestone" }).catch(() => []), loadSyllabi()]);
   fileCount = new Map();
   for (const f of att) { const id = String(f.owner || "").split(":")[1]; if (id) fileCount.set(id, (fileCount.get(id) || 0) + 1); }
   docsByM.clear(); attByM.clear();
@@ -257,7 +259,42 @@ async function draw() {
   drawTabs();
   if (tab === "work") await drawWork();
   else if (tab === "lib") await drawLibrary();
+  else if (tab === "syl") await drawSyllabi();
   else await drawYours();
+}
+
+/* ---------- Syllabi: one per class, sent with every prompt for it (syllabi.js) ---------- */
+let sylExtra = [], sylPasting = "";
+async function drawSyllabi() {
+  const [list, known] = await Promise.all([loadSyllabi(), knownCourses().catch(() => [])]);
+  const have = new Map(list.map(x => [keyOf(x.course), x]));
+  const classes = [...new Map([...known, ...list.map(x => x.course), ...sylExtra].map(c => [keyOf(c), c])).values()].sort((a, b) => a.localeCompare(b));
+  const card = code => {
+    const x = have.get(keyOf(code)), words = x ? x.text.split(/\s+/).filter(Boolean).length : 0;
+    const body = sylPasting === keyOf(code)
+      ? `<textarea class="field pa-syl-ta" placeholder="Paste the whole syllabus here" aria-label="${esc(code)} syllabus">${esc(x && x.name === "Pasted text" ? x.text : "")}</textarea>
+        <div class="pa-syl-acts"><button class="ak-solid sm" data-syl-savepaste>Save</button><button class="ak-ghost sm" data-syl-cancel>Cancel</button></div>`
+      : `${x ? `<div class="pa-syl-f">${tile(/\.pdf$/i.test(x.name) ? "PDF" : "TXT")}<span class="grow"><b>${esc(x.name)}</b><span>${words.toLocaleString()} words · added ${ago(x.at)}</span></span></div>`
+          : `<span class="ap-hint">No syllabus yet. Drop the PDF on this card.</span>`}
+        <div class="pa-syl-acts"><button class="ak-ghost sm" data-syl-pick>${svg("fileUp")}${x ? "Replace" : "Add file"}</button><button class="ak-ghost sm" data-syl-paste>Paste text</button>${x ? `<button class="ak-ghost sm" data-syl-del>Remove</button>` : ""}</div>`;
+    return `<div class="ak-card pa-syl${x ? " has" : ""}" data-syl="${esc(code)}"><div class="pa-syl-h">${dot(code)}<b>${esc(code)}</b>${x ? `<span class="pa-syl-on">${svg("check")}Sent with prompts</span>` : ""}</div>${body}</div>`;
+  };
+  $("#pa-main").innerHTML = `<div class="pa-sylwrap">
+    <div class="pa-sylintro"><b>Class syllabi</b><span class="ap-hint">Add each class's syllabus once. Every prompt for that class sends it to Claude with the message, so the answers follow what your class actually covers and when.</span></div>
+    <div class="pa-syls">${classes.map(card).join("")}
+      <form class="ak-card pa-syl add" data-syl-new autocomplete="off"><div class="pa-syl-h"><b>Another class</b></div><input class="field" name="code" placeholder="CS 18000" aria-label="Class">
+        <div class="pa-syl-acts"><button class="ak-ghost sm" type="submit">${svg("plus")}Add class</button></div></form>
+    </div></div>`;
+}
+async function takeSyllabus(code, file) {
+  if (!file) return;
+  if (!/\.(pdf|txt|md|markdown)$/i.test(file.name) && !/^text\//.test(file.type || "") && file.type !== "application/pdf") { ctx0.toast("Add a PDF or a text file."); return; }
+  ctx0.toast(`Reading ${file.name}…`);
+  let text = "";
+  try { text = await fileText(file); } catch (e) { ctx0.toast("Couldn't read that file. Try Paste text instead."); return; }
+  if (!text.trim()) { ctx0.toast("No text in that file (it may be scanned images). Try Paste text instead."); return; }
+  await saveSyllabus(code, { name: file.name, text });
+  ctx0.toast(`${code} syllabus saved`); draw();
 }
 
 /* ---------- making it in Claude ---------- */
@@ -270,7 +307,7 @@ async function openPrompt(p) {
   const back = document.createElement("div"); back.className = "ap-back";
   back.innerHTML = `<div class="ap-sheet pa-sheet" role="dialog" aria-modal="true" aria-label="${esc(p.label)}">
     <div class="pa-sh"><h2>${esc(p.label)}</h2><button class="icon-btn" data-x aria-label="Close">${svg("x")}</button></div>
-    <span class="ap-hint">For ${esc(m.title)}${m.course ? ` · ${esc(m.course)}` : ""}${blanks ? `. Fill in the part${blanks === 1 ? "" : "s"} in [brackets] in Claude` : ""}${p.mat && c.files.length ? `, and attach ${esc(c.files.join(", "))}` : ""}.</span>
+    <span class="ap-hint">For ${esc(m.title)}${m.course ? ` · ${esc(m.course)}` : ""}${blanks ? `. Fill in the part${blanks === 1 ? "" : "s"} in [brackets] in Claude` : ""}${p.mat && c.files.length ? `, and attach ${esc(c.files.join(", "))}` : ""}.${c.syllabus ? ` Your ${esc(c.course)} syllabus is added at the end.` : ""}</span>
     ${optionsHtml(p, o, c)}
     <textarea class="field pa-text" aria-label="Prompt" spellcheck="false">${esc(text)}</textarea>
     <div class="pa-lands">${tile("MD", p.out)}<span class="grow"><b class="mono">${esc(file)}</b><span>Comes back as ${esc(OUT[p.out].toLowerCase())} on ${esc(m.title)}</span></span></div>
@@ -362,9 +399,25 @@ async function mount(el, ctx) {
   kit(el); el.classList.add("pa");
   el.innerHTML = `${appBar({ id: APP, name: "Prompts", statusId: "pa-status", right: `<label class="pa-search">${svg("scanText")}<input id="pa-q" placeholder="Search ${GROUPS.reduce((n, g) => n + g.prompts.length, 0)} prompts" aria-label="Search prompts"></label>` })}
     <div class="ap-scroll"><div class="ap-body"><div id="pa-main"></div></div></div>`;
-  el.querySelector(".ak-title").insertAdjacentHTML("afterend", `<span class="pa-seg" role="tablist"><button data-tab="work">Working on</button><button data-tab="lib">Library</button><button data-tab="yours">Yours</button></span>`);
+  el.querySelector(".ak-title").insertAdjacentHTML("afterend", `<span class="pa-seg" role="tablist"><button data-tab="work">Working on</button><button data-tab="lib">Library</button><button data-tab="yours">Yours</button><button data-tab="syl">Syllabi</button></span>`);
   el.querySelector("#pa-q").addEventListener("input", e => { query = e.target.value; if (query.trim() && tab !== "lib") tab = "lib"; draw(); });
   el.addEventListener("click", async e => {
+    const sc = e.target.closest("[data-syl]"), code = sc && sc.dataset.syl;
+    if (sc && e.target.closest("[data-syl-pick]")) {
+      const inp = document.createElement("input"); inp.type = "file"; inp.accept = ".pdf,.txt,.md,application/pdf,text/plain";
+      inp.onchange = () => takeSyllabus(code, inp.files[0]); inp.click(); return;
+    }
+    if (sc && e.target.closest("[data-syl-paste]")) { sylPasting = keyOf(code); await draw(); root.querySelector(".pa-syl-ta")?.focus(); return; }
+    if (sc && e.target.closest("[data-syl-cancel]")) { sylPasting = ""; draw(); return; }
+    if (sc && e.target.closest("[data-syl-savepaste]")) {
+      const text = sc.querySelector(".pa-syl-ta").value;
+      if (!text.trim()) { ctx0.toast("Paste the syllabus first."); return; }
+      await saveSyllabus(code, { name: "Pasted text", text }); sylPasting = ""; ctx0.toast(`${code} syllabus saved`); draw(); return;
+    }
+    if (sc && e.target.closest("[data-syl-del]")) {
+      if (!(await ask(`Remove the ${code} syllabus?`, "Prompts for this class won't send it anymore.", "Remove"))) return;
+      await removeSyllabus(code); draw(); return;
+    }
     const t = e.target.closest("[data-tab]"); if (t) { tab = t.dataset.tab; if (tab !== "lib") { query = ""; el.querySelector("#pa-q").value = ""; } draw(); return; }
     if (e.target.closest("[data-also]")) { alsoAll = !alsoAll; draw(); return; }
     const mb = e.target.closest("[data-m]"); if (mb) { sel = mb.dataset.m; alsoAll = false; draw(); return; }
@@ -401,6 +454,13 @@ async function mount(el, ctx) {
       await store.remove(APP, editing); editing = null; await load(); draw();
     }
   });
+  el.addEventListener("submit", e => {
+    const fm = e.target.closest("[data-syl-new]"); if (!fm) return;
+    e.preventDefault();
+    const code = fm.code.value.trim().replace(/\s+/g, " ").toUpperCase();
+    if (code && !sylExtra.some(c => keyOf(c) === keyOf(code))) sylExtra.push(code);
+    draw();
+  });
   el.addEventListener("change", e => { if (e.target.id === "pa-target") { sel = e.target.value; draw(); } });
   // drop a file anywhere on the app
   el.addEventListener("dragover", e => { if ([...(e.dataTransfer?.types || [])].includes("Files")) { e.preventDefault(); el.classList.add("dragging"); } });
@@ -408,6 +468,8 @@ async function mount(el, ctx) {
   el.addEventListener("drop", async e => {
     if (!e.dataTransfer?.files?.length) return;
     e.preventDefault(); el.classList.remove("dragging");
+    // on the Syllabi tab, a file dropped on a class is its syllabus (anywhere else there, nothing)
+    if (tab === "syl") { const sc = e.target.closest("[data-syl]"); if (sc && !sc.matches("form")) takeSyllabus(sc.dataset.syl, e.dataTransfer.files[0]); return; }
     for (const f of e.dataTransfer.files) await takeBack(f);
   });
   store.onChange(ch => { if ((ch.app === APP || ch.app === "milestones") && ch.source === "remote" && ctx0.isActive && ctx0.isActive()) load().then(draw); });

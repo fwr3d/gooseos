@@ -60,6 +60,7 @@ const FILES = [
   "js/apps/code/code.css",
   "js/apps/code/editor.js",
   "js/apps/prompts/prompts.js",
+  "js/apps/prompts/syllabi.js",
   "js/apps/prompts/prompts.css",
   "js/apps/code/runner.js",
   "js/apps/code/py-worker.js",

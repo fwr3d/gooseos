@@ -29,6 +29,7 @@ import { kit, appBar, linked as linkedCard, label as kLabel, ask } from "../kit.
 import { appIcon } from "../../icons.js";
 import { openPractice, marksOf } from "./practice.js";
 import { openPrompts, promptContext, defaultPrompt } from "./prompts.js";
+import { syllabusOf, syllabusBlock, loadSyllabi } from "../prompts/syllabi.js";
 
 const tplLabel = m => m.templateName || TEMPLATES[m.template]?.label || "Custom";
 
@@ -620,8 +621,10 @@ function wireUnitsBox(f, box, redraw, info) {
     }
     if (e.target.closest("[data-ai]")) {
       e.preventDefault();
-      const ok = await copyText(unitsPrompt(info()));
-      ctx0.toast(ok ? "Prompt copied. Paste it into your AI with your review sheet, then paste the list here." : "Couldn't copy the prompt.");
+      await loadSyllabi();
+      const i = info(), ok = await copyText(unitsPrompt(i));
+      ctx0.toast(!ok ? "Couldn't copy the prompt." : syllabusOf(i.course) ? "Prompt copied, with your syllabus. Paste it into your AI, then paste the list here."
+        : "Prompt copied. Paste it into your AI with your review sheet, then paste the list here.");
       box.focus();
     }
   });
@@ -629,6 +632,12 @@ function wireUnitsBox(f, box, redraw, info) {
 /** A prompt that turns a syllabus, review sheet or study guide into the units box's list. */
 function unitsPrompt({ title, course, due }) {
   const when = due ? ` on ${new Date(due).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}` : "";
+  const syl = syllabusOf(course);
+  if (syl) return [`I have an exam${title ? ` (${title})` : ""} for ${course}${when}.`,
+    "From my syllabus below, list the units or topics this exam covers, in the order they were taught. If I also paste a review sheet, it wins over the syllabus.",
+    "One per line and nothing else: no numbers, no bullets, no intro, no explanations. Keep each name short (2 to 5 words).",
+    'After a unit that is big or hard, add " (heavy)". After a small or easy one, add " (light)". Leave the rest as they are.',
+    ...syllabusBlock(syl)].join("\n");
   return [`I have an exam${title ? ` (${title})` : ""}${course ? ` for ${course}` : ""}${when}.`,
     "From what I paste below (syllabus, review sheet, study guide or lecture list), list the units or topics this exam covers, in the order they were taught.",
     "One per line and nothing else: no numbers, no bullets, no intro, no explanations. Keep each name short (2 to 5 words).",
