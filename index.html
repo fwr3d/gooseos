@@ -77,7 +77,9 @@ h1 span{color:var(--muted);font-weight:300}
 .titlebar .ctrls{margin-left:auto;display:flex;height:42px}
 .titlebar .ctrls span{width:46px;display:grid;place-items:center}
 .titlebar .ctrls svg{width:12px;height:12px}
-.hero .window{margin-top:48px;max-width:1080px}
+.hero .window{max-width:1080px}
+.zoom{align-self:stretch;margin-top:48px}
+.zoom-stage{display:flex;justify-content:center}
 .screen{background:var(--page);padding:34px 44px 30px;display:flex;flex-direction:column;gap:28px}
 .screen-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:16px}
 .date{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
@@ -135,9 +137,7 @@ h1 span{color:var(--muted);font-weight:300}
 .js [data-reveal="tilt"]{transform:perspective(1200px) rotateY(-10deg) translateX(48px)}
 .js [data-reveal="tilt-r"]{transform:perspective(1200px) rotateY(10deg) translateX(-48px)}
 .js [data-reveal].in{opacity:1;transform:none}
-@supports (animation-timeline:view()){
-  .js .scrub{opacity:1;transform:none;transition:none;animation:zoom linear both;animation-timeline:view();animation-range:entry 0% cover 42%}
-}
+[data-scrub]{transform-origin:50% 0}
 
 /* how it fits together */
 .how{padding-top:140px;display:flex;flex-wrap:wrap;gap:64px;align-items:flex-start}
@@ -146,7 +146,8 @@ h1 span{color:var(--muted);font-weight:300}
 .kk{display:flex;align-items:center;gap:10px;font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
 h2{margin:0;font-size:52px;font-weight:500;letter-spacing:-.045em;line-height:1.02}
 .lead{margin:0;font-size:17px;color:var(--muted);line-height:1.55;max-width:420px}
-.hstep{background:var(--panel);border:1px solid var(--line);border-radius:24px;padding:24px;display:flex;align-items:center;gap:16px}
+.hstep{background:var(--panel);border:1px solid var(--line);border-radius:24px;padding:24px;display:flex;align-items:center;gap:16px;transition:background .35s,color .35s,border-color .35s}
+.hstep .n,.hstep .s{transition:background .35s,color .35s}
 .hstep .n{width:30px;height:30px;flex:none;border-radius:50%;background:var(--ink);color:var(--panel);display:grid;place-items:center;font-size:13px;font-weight:600}
 .hstep b{font-weight:500}
 .hstep .s{margin-top:6px;font-size:14px;color:var(--muted)}
@@ -474,6 +475,22 @@ footer{padding-top:56px;padding-bottom:48px}
 .foot nav a{text-decoration:none}
 .foot nav a:hover{color:var(--ink)}
 
+/* scroll-driven: the hero window grows as you scroll, then the apps take turns on one pinned stage */
+.stack-nav{display:none}
+.pinned .zoom{height:230vh;margin-top:0}
+.pinned .zoom-stage{position:sticky;top:0;height:100vh;align-items:flex-start;padding-top:84px;perspective:1600px}
+.pinned .zoom .window{width:1080px;max-width:none;flex:none;will-change:transform}
+.pinned .stack{position:relative;height:calc(var(--n) * 100vh)}
+.pinned .stack-stage{position:sticky;top:0;height:100vh;overflow:hidden}
+.pinned .stack .row,.pinned .stack .row.rev{position:absolute;inset:0;margin:0 auto;padding-top:64px;padding-bottom:76px;flex-direction:row;flex-wrap:nowrap}
+.pinned .stack [data-reveal]{transition:none}
+.pinned .stack .dd{perspective:1600px}
+.pinned .stack .dm{transform-origin:50% 100%}
+.pinned .stack-nav{display:flex;position:absolute;left:0;right:0;bottom:22px;justify-content:center;gap:6px;z-index:20}
+.stack-nav button{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 14px 0 4px;border-radius:99px;border:1px solid var(--line);background:var(--panel);color:var(--muted);font:500 13px var(--f);cursor:pointer;transition:background .25s,color .25s,border-color .25s}
+.stack-nav button:hover{color:var(--ink)}
+.stack-nav button.on{background:var(--ink);border-color:var(--ink);color:var(--panel)}
+
 /* demos pause while off screen */
 .js .demo:not(.on),.js .demo:not(.on) *,.js .demo:not(.on) *::before,.js .demo:not(.on) *::after{animation-play-state:paused!important}
 
@@ -482,7 +499,6 @@ footer{padding-top:56px;padding-bottom:48px}
 @keyframes pulse{50%{opacity:.3}}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes mq{to{transform:translateX(-50%)}}
-@keyframes zoom{from{transform:perspective(1400px) rotateX(16deg) scale(.9);opacity:.6}to{transform:none;opacity:1}}
 @keyframes ringf{from{stroke-dashoffset:100}}
 @keyframes nowx{from{left:4%}to{left:96%}}
 @keyframes hl{0%,3%{background:transparent;color:var(--faint)}9%,90%{background:var(--b);color:var(--f)}97%,100%{background:transparent;color:var(--faint)}}
@@ -529,7 +545,7 @@ footer{padding-top:56px;padding-bottom:48px}
   .top .dl{margin-left:auto}
   .hero{padding-top:56px}
   .pitch{font-size:18px}
-  .hero .window{margin-top:36px}
+  .zoom{margin-top:36px}
   .screen{padding:20px 16px}
   .today{font-size:32px}
   .home-app{width:calc(50% - 8px)}
@@ -595,7 +611,8 @@ footer{padding-top:56px;padding-bottom:48px}
   </div>
   <span class="meta" data-os-note data-reveal style="--d:.22s">v1.1 · Windows 10/11 · 1 MB · no admin needed</span>
 
-  <div class="window demo scrub" data-reveal role="img" aria-label="The GooseOS home screen in its own window">
+  <div class="zoom" id="zoom"><div class="zoom-stage">
+  <div class="window demo" data-scrub role="img" aria-label="The GooseOS home screen in its own window">
     <div class="titlebar">GooseOS
       <span class="ctrls">
         <span><svg viewBox="0 0 16 16"><path d="M4 8h8" fill="none" stroke="#6b6862" stroke-width="1.2"/></svg></span>
@@ -628,6 +645,7 @@ footer{padding-top:56px;padding-bottom:48px}
       </div>
     </div>
   </div>
+  </div></div>
 </section>
 
 <div class="strip" aria-label="All fourteen apps">
@@ -669,6 +687,7 @@ footer{padding-top:56px;padding-bottom:48px}
   <h2 data-reveal style="--d:.06s">Watch the apps <span>do the work.</span></h2>
 </section>
 
+<div class="stack" id="stack" style="--n:7"><div class="stack-stage">
 <section class="wrap row" aria-labelledby="a-syl">
   <div class="cp" data-reveal>
     <div class="kk"><span class="hi xs solid" data-k="blue" data-icon="syllabus"></span>Syllabus</div>
@@ -861,6 +880,17 @@ footer{padding-top:56px;padding-bottom:48px}
   </div>
 </section>
 
+<nav class="stack-nav" aria-label="Jump to an app">
+  <button type="button"><span class="hi xs solid" data-k="blue" data-icon="syllabus"></span>Syllabus</button>
+  <button type="button"><span class="hi xs solid" data-k="blue" data-icon="today"></span>Today</button>
+  <button type="button"><span class="hi xs solid" data-k="purple" data-icon="reminders"></span>Reminders</button>
+  <button type="button"><span class="hi xs solid" data-k="orange" data-icon="deadlines"></span>Deadlines</button>
+  <button type="button"><span class="hi xs solid" data-k="ink" data-icon="whiteboard"></span>Whiteboard</button>
+  <button type="button"><span class="hi xs solid" data-k="green" data-icon="wallet"></span>Wallet</button>
+  <button type="button"><span class="hi xs solid" data-k="ink" data-icon="grades"></span>Grades</button>
+</nav>
+</div></div>
+
 <section class="wrap ms-sec" aria-labelledby="a-ms">
   <div class="ms-intro" data-reveal>
     <div class="kk"><span class="hi xs solid" data-k="purple" data-icon="milestones"></span>Milestones</div>
@@ -868,7 +898,7 @@ footer{padding-top:56px;padding-bottom:48px}
     <p>Pick a project, paper or exam and give it a due date. Milestones spaces the steps out, keeps your notes and study guides on each one, and moves things when life gets in the way.</p>
   </div>
 
-  <div class="window ms-win demo" data-reveal role="img" aria-label="The Milestones app with an exam plan open: steps being checked off, and notes, a study guide and practice questions on the current step">
+  <div class="window ms-win demo" data-scrub role="img" aria-label="The Milestones app with an exam plan open: steps being checked off, and notes, a study guide and practice questions on the current step">
     <div class="titlebar">GooseOS</div>
     <div class="ms-bar"><span class="hi sm solid" data-k="purple" data-icon="milestones"></span><b>Milestones</b><span>3 in progress · 1 step late</span></div>
     <div class="ms-body" aria-hidden="true">
@@ -1007,7 +1037,7 @@ footer{padding-top:56px;padding-bottom:48px}
 </section>
 
 <section class="wrap get" id="get" aria-labelledby="get-h">
-  <div class="get-card" data-reveal>
+  <div class="get-card" data-scrub>
     <h2 id="get-h">Get your semester in one place.</h2>
     <a class="cta light" href="https://github.com/fwr3d/gooseos/releases/latest/download/GooseOS-Setup.exe"><svg aria-hidden="true"><use href="#win"/></svg><span>Download for Windows</span></a>
     <span class="meta" data-os-note>v1.1 · Windows 10/11 · 1 MB · no admin needed</span>
@@ -1065,6 +1095,101 @@ footer{padding-top:56px;padding-bottom:48px}
   // The app strip loops: a second copy follows the first.
   var mq = document.getElementById("mq");
   Array.prototype.slice.call(mq.children).forEach(function (c) { var k = c.cloneNode(true); k.setAttribute("aria-hidden", "true"); mq.appendChild(k); });
+
+  // Scroll-driven parts. On big screens the hero window and the app demos pin while
+  // scrolling plays them; on phones (and with reduced motion) the page scrolls normally.
+  var root = document.documentElement;
+  var pinMQ = matchMedia("(min-width: 960px) and (min-height: 620px)");
+  var zoom = document.getElementById("zoom"), zwin = zoom.querySelector(".window");
+  var stack = document.getElementById("stack");
+  var rows = [].slice.call(stack.querySelectorAll(".row")).map(function (r) { return { el: r, cp: r.querySelector(".cp"), dd: r.querySelector(".dd") }; });
+  var navBtns = [].slice.call(stack.querySelectorAll(".stack-nav button"));
+  var scrubs = [].slice.call(document.querySelectorAll("[data-scrub]"));
+  var steps = [].slice.call(document.querySelectorAll(".hstep"));
+  var pinned = false, queued = false;
+
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+  function ease(t) { return t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
+  function docTop(el) { var y = 0; while (el) { y += el.offsetTop; el = el.offsetParent; } return y; }
+  function clearStyles() {
+    scrubs.forEach(function (el) { el.style.transform = el.style.opacity = ""; });
+    rows.forEach(function (r) {
+      r.el.style.zIndex = r.el.style.visibility = "";
+      r.cp.style.transform = r.cp.style.opacity = r.dd.style.transform = r.dd.style.opacity = "";
+    });
+  }
+  function setMode() {
+    var want = pinMQ.matches && !reduced;
+    if (want !== pinned) { pinned = want; root.classList.toggle("pinned", pinned); clearStyles(); }
+    update();
+  }
+
+  function update() {
+    queued = false;
+    var vh = innerHeight, vw = root.clientWidth, y = scrollY;
+
+    // Read everything first, then write.
+    var stepTops = steps.map(function (s) { return s.getBoundingClientRect().top; });
+    var scrubTops = scrubs.map(function (el) { return docTop(el) - y; });
+    var z, st;
+    if (pinned) {
+      z = { top: docTop(zoom) - y, h: zoom.offsetHeight, w: zwin.offsetWidth, wh: zwin.offsetHeight };
+      st = { top: docTop(stack) - y, h: stack.offsetHeight };
+    }
+
+    // How it works: the step past the middle of the screen is lit.
+    var act = 0;
+    stepTops.forEach(function (t, i) { if (t < vh * .55) act = i; });
+    steps.forEach(function (s, i) { s.classList.toggle("dark", i === act); });
+    if (reduced) return;
+
+    // Small screens: things tilt up into place as they come in.
+    scrubs.forEach(function (el, i) {
+      if (pinned && el === zwin) return;
+      var e = ease(clamp((vh - scrubTops[i]) / (vh * .75), 0, 1));
+      el.style.transform = "perspective(1400px) rotateX(" + (14 * (1 - e)).toFixed(2) + "deg) scale(" + (.9 + .1 * e).toFixed(4) + ")";
+      el.style.opacity = (.35 + .65 * e).toFixed(3);
+    });
+    if (!pinned) return;
+
+    // Hero: the window grows until it fills the screen.
+    var e = ease(clamp(-z.top / (z.h - vh) / .8, 0, 1));
+    var fit = Math.min((vw - 48) / z.w, (vh - 84 - 28) / z.wh), s0 = Math.min(.8, fit * .8);
+    var sc = s0 + (fit - s0) * e, ty = (vh - 84 - z.wh * fit) / 2 * e;
+    zwin.style.transform = "translateY(" + ty.toFixed(1) + "px) rotateX(" + (18 * (1 - e)).toFixed(2) + "deg) scale(" + sc.toFixed(4) + ")";
+
+    // Apps: each card slides up over the last one while its text crossfades.
+    var n = rows.length, t = clamp(-st.top / (st.h - vh), 0, 1) * (n - 1);
+    rows.forEach(function (r, i) {
+      var q = t - i, k = clamp((Math.abs(q) - .12) / .76, 0, 1), sv = q < 0 ? -k : k;
+      r.el.style.zIndex = i + 1;
+      r.el.style.visibility = k >= 1 ? "hidden" : "";
+      if (sv <= 0) {
+        r.dd.style.transform = "translateY(" + (-sv * vh * .8).toFixed(1) + "px) rotateX(" + (-sv * 14).toFixed(2) + "deg) scale(" + (1 + sv * .06).toFixed(4) + ")";
+        r.dd.style.opacity = "1";
+      } else {
+        r.dd.style.transform = "translateY(" + (-sv * 70).toFixed(1) + "px) scale(" + (1 - sv * .12).toFixed(4) + ")";
+        r.dd.style.opacity = (1 - sv).toFixed(3);
+      }
+      r.cp.style.transform = "translateY(" + (-sv * 56).toFixed(1) + "px)";
+      r.cp.style.opacity = clamp(1 - k * 2.2, 0, 1).toFixed(3);
+    });
+    var on = Math.round(t);
+    navBtns.forEach(function (b, i) { b.classList.toggle("on", i === on); });
+  }
+
+  function queue() { if (!queued) { queued = true; requestAnimationFrame(update); } }
+  navBtns.forEach(function (b, i) {
+    b.addEventListener("click", function () {
+      var span = stack.offsetHeight - innerHeight;
+      scrollTo({ top: docTop(stack) + span * i / (rows.length - 1), behavior: reduced ? "auto" : "smooth" });
+    });
+  });
+  addEventListener("scroll", queue, { passive: true });
+  addEventListener("resize", queue);
+  if (pinMQ.addEventListener) pinMQ.addEventListener("change", setMode); else pinMQ.addListener(setMode);
+  setMode();
+  if (document.fonts) document.fonts.ready.then(queue);
 
   if (!("IntersectionObserver" in window)) {
     document.querySelectorAll("[data-reveal]").forEach(function (el) { el.classList.add("in"); });
