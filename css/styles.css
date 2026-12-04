@@ -572,3 +572,12 @@ body:has(.view:not([hidden]):not([data-app="whiteboard"]):not([data-app="syllabu
 .md-plot-read{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .md-plot-read span{display:flex;flex-direction:column;gap:1px;padding:6px 12px;border-radius:12px;background:var(--surface-2);font-size:14.5px;font-variant-numeric:tabular-nums;color:var(--ink)}
 .md-plot-read small{font-size:11px;color:var(--faint)}
+
+/* icons inside an app: the second tone is the app's own color, the way its home icon has it */
+.view{--ic-accent:var(--hm-ink-cb);--ic-accent-o:1}
+.view[data-app="deadlines"]{--ic-accent:var(--hm-orange)}
+.view[data-app="today"],.view[data-app="schedule"],.view[data-app="syllabus"]{--ic-accent:var(--hm-blue)}
+.view[data-app="milestones"],.view[data-app="reminders"],.view[data-app="reset"],.view[data-app="prompts"]{--ic-accent:var(--hm-purple)}
+.view[data-app="wallet"]{--ic-accent:var(--hm-green)}
+/* on a filled button the accent would clash, so it goes back to a lighter shade of the text */
+.pill-btn:not(.secondary) .ic,.pill-btn.danger .ic{--ic-accent:currentColor;--ic-accent-o:.5}
