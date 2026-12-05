@@ -1,7 +1,7 @@
 // Keeps GooseOS's files on the device so it opens without internet.
 // Change VERSION whenever you publish an update (2.7 -> 2.8, and so on);
 // installed copies then show "An update is ready" and reload into the new version.
-const VERSION = "9.1";
+const VERSION = "9.2";
 const SHELL = `shell-${VERSION}`;
 const FONTS = "fonts";
 // Python for the Code app. Keep this in step with the version in js/apps/code/py-worker.js.
@@ -11,6 +11,7 @@ const PYODIDE = "pyodide-v0.29.3";
 const FILES = [
   "app.html",
   "css/styles.css",
+  "js/boot.js",
   "js/main.js",
   "js/store.js",
   "js/sync.js",

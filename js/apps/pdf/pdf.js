@@ -102,7 +102,7 @@ async function openDoc(id) {
   try { bytes = new Uint8Array(await (await files.blob(id)).arrayBuffer()); }
   catch (e) { $("#pf-main").innerHTML = `<div class="ap-body"><div class="ap-card"><div class="ap-empty"><b>Couldn't open it</b>${esc(files.errorText(e))}</div></div></div>`; return; }
   const lib = await pdfjs();
-  try { task = lib.getDocument({ data: bytes }); doc = await task.promise; }
+  try { task = lib.getDocument({ data: bytes, isEvalSupported: false }); doc = await task.promise; }
   catch (e) { $("#pf-main").innerHTML = `<div class="ap-body"><div class="ap-card"><div class="ap-empty"><b>Couldn't read this PDF</b>It might be damaged or password protected.</div></div></div>`; return; }
   if (token !== loadToken) return;
   const saved = await store.get(APP, id);

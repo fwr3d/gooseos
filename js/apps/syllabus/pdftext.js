@@ -14,7 +14,7 @@ export function loadPdfjs() {
 
 export async function pdfToText(file, onProgress = () => {}) {
   const pdfjs = await loadPdfjs();
-  const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
+  const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false });
   const doc = await task.promise;
   const out = [];
   for (let p = 1; p <= doc.numPages; p++) {

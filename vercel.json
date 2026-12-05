@@ -1,6 +1,15 @@
 {
   "headers": [
     {
+      "source": "/app.html",
+      "headers": [
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net/pyodide/; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://jidavawyownhopwhnnwh.supabase.co; media-src 'self' data: blob: https://jidavawyownhopwhnnwh.supabase.co; connect-src 'self' https://jidavawyownhopwhnnwh.supabase.co wss://jidavawyownhopwhnnwh.supabase.co https://cdn.jsdelivr.net/pyodide/; worker-src 'self' blob: https://cdn.jsdelivr.net/pyodide/; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+        }
+      ]
+    },
+    {
       "source": "/sw.js",
       "headers": [
         {
