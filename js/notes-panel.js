@@ -218,7 +218,8 @@ export function notesPanel({ host, panel, button, get, set, key, course, area })
   panel.addEventListener("click", e => {
     // tapping the title of the shrunk bar opens it back up
     if (win.min && wide() && e.target.closest(".np-h .np-t")) { e.stopPropagation(); setWin({ min: false }); return; }
-    const w = e.target.closest("[data-win]"); if (!w) return;
+    // only the size buttons: the panel itself also carries data-win (its mode)
+    const w = e.target.closest("button[data-win]"); if (!w) return;
     e.stopPropagation();
     const a = area && area(); if (!a) return;
     if (w.dataset.win === "min") setWin({ min: !win.min });
