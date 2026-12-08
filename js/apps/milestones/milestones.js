@@ -382,7 +382,7 @@ function drawWorkspace() {
   const docRow = d => {
     const guide = d.kind === "guide", qm = d.kind === "questions" ? marksOf(d) : null, qs = qm ? qm.n : 0;
     const meta = [guide ? "Study guide" : qm ? "Practice questions" : "Note", qs ? `${qs} question${qs === 1 ? "" : "s"}` : `edited ${ago(d.updated || d.created)}`,
-      qm && qm.good + qm.shaky ? `${qm.good} got it, ${qm.shaky} shaky` : ""].filter(Boolean).join(" · ");
+      qm && qm.good + qm.shaky + qm.lost ? `${qm.good} got it, ${qm.shaky} shaky${qm.lost ? `, ${qm.lost} no idea` : ""}` : ""].filter(Boolean).join(" · ");
     const excerpt = plain(d.body);
     return `<div class="ws-doc" data-did="${esc(d.id)}">
       <div class="ws-docrow"><button class="ws-row" data-act="ws-open"><span class="ws-ic ${guide ? "acc" : ""}">${svg(DOC_ICON[d.kind] || "fileText")}</span>
@@ -422,7 +422,7 @@ function drawWorkspace() {
         <button class="ms-ob sm" data-act="ws-note">${svg("plus")}Note</button>
         <label class="ms-ob sm ws-file" tabindex="0">${svg("paperclip")}File<input type="file" id="ms-fpick" multiple hidden></label></span>
     ${qRev ? `<div class="ws-doc ws-qrev" data-did="${esc(qRev.id)}"><div class="ws-docrow"><span class="ws-row"><span class="ws-ic">${svg("circleHelp")}</span>
-      <span class="grow"><span class="t">${esc(qRev.title)}</span><span class="s">${esc(`${(step.keys || []).length} marked shaky`)}</span></span></span>
+      <span class="grow"><span class="t">${esc(qRev.title)}</span><span class="s">${esc(`${(step.keys || []).length} marked shaky or no idea`)}</span></span></span>
       <button class="ms-ob sm ws-practice" data-act="ws-practice-shaky">${svg("play")}Practice these</button></div></div>` : ""}
     <div class="ws-list">
       ${myDocs.map(docRow).join("")}${myFiles.map(fileRow).join("")}
@@ -472,9 +472,9 @@ function practice(id, doc, { only } = {}) {
     },
   });
 }
-const qReviewTitle = n => `Review ${n} shaky question${n === 1 ? "" : "s"}`;
+const qReviewTitle = n => `Review ${n} question${n === 1 ? "" : "s"} you missed`;
 const qReviewMin = n => Math.min(60, 10 + 5 * n);
-const marksShakyKeys = doc => Object.entries(doc.marks || {}).filter(([, v]) => v === "shaky").map(([k]) => k);
+const marksShakyKeys = doc => Object.entries(doc.marks || {}).filter(([, v]) => v === "shaky" || v === "noidea").map(([k]) => k);
 /** Keep one review step per questions doc in step with its Shaky marks: made when the first one goes shaky,
  *  its count kept current, and gone once nothing is shaky (if it isn't done yet). Folds in older one-per-question steps. */
 async function syncQuestionReview(id, doc) {
@@ -486,7 +486,7 @@ async function syncQuestionReview(id, doc) {
     const cur = steps.find(s => s.ref === ref && !s.done);
     if (!keys.length) { if (cur) steps = steps.filter(s => s !== cur); return { ...m, steps }; }
     if (cur) {
-      const auto = /^Review \d+ shaky question/.test(cur.title);   // keep a title you renamed yourself
+      const auto = /^Review \d+ (shaky question|questions? you missed)/.test(cur.title);   // keep a title you renamed yourself
       Object.assign(cur, { keys, estMin: qReviewMin(keys.length), ...(auto ? { title: qReviewTitle(keys.length) } : {}) });
       out = { step: cur, added: false };
     } else {

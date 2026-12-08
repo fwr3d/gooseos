@@ -84,14 +84,14 @@ export function notesPanel({ host, panel, button, get, set, key, course, area })
       return `<section class="np-q1"><b class="np-qn1">${q.n}.</b><div class="np-qb">
         <div class="np-qt">${renderMd(q.q) || `<p>${esc(q.q)}</p>`}</div>
         ${open ? `<div class="np-qa">${q.a ? renderMd(q.a) : `<p class="np-dim">No answer written for this one. Check it yourself.</p>`}</div>
-          <div class="np-qm" role="group" aria-label="How did you do on question ${q.n}?"><button class="np-mk good" data-mark="good" data-key="${esc(q.key)}" aria-pressed="${m === "good"}">Got it</button><button class="np-mk shaky" data-mark="shaky" data-key="${esc(q.key)}" aria-pressed="${m === "shaky"}">Shaky</button></div>`
+          <div class="np-qm" role="group" aria-label="How did you do on question ${q.n}?"><button class="np-mk good" data-mark="good" data-key="${esc(q.key)}" aria-pressed="${m === "good"}">Got it</button><button class="np-mk shaky" data-mark="shaky" data-key="${esc(q.key)}" aria-pressed="${m === "shaky"}">Shaky</button><button class="np-mk noidea" data-mark="noidea" data-key="${esc(q.key)}" aria-pressed="${m === "noidea"}">No idea</button></div>`
         : `<button class="np-cover" data-reveal="${esc(q.key)}" aria-label="Show the answer to question ${q.n}"></button>`}
       </div></section>`;
     }).join("");
   }
   function examFoot(doc, qs) {
-    const marks = doc.marks || {}, good = qs.filter(q => marks[q.key] === "good").length, shaky = qs.filter(q => marks[q.key] === "shaky").length;
-    return `<div class="np-f"><span>${qs.length} questions${good ? ` · ${good} got it` : ""}${shaky ? ` · ${shaky} shaky` : ""}</span>
+    const marks = doc.marks || {}, good = qs.filter(q => marks[q.key] === "good").length, shaky = qs.filter(q => marks[q.key] === "shaky").length, lost = qs.filter(q => marks[q.key] === "noidea").length;
+    return `<div class="np-f"><span>${qs.length} questions${good ? ` · ${good} got it` : ""}${shaky ? ` · ${shaky} shaky` : ""}${lost ? ` · ${lost} no idea` : ""}</span>
       <button class="np-fb" data-np="answers">${showAll ? "Cover answers" : "Show answers"}</button><button class="np-fb main" data-np="practice">One at a time</button></div>`;
   }
 

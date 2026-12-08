@@ -34,7 +34,7 @@ export async function moveDocs(fromOwner, toOwner) {
    A questions doc is what the study prompt asks for: numbered questions, then a heading
    "Answers" with the answers numbered the same way. An answer can also sit under its
    question on a line starting "Answer:". Marks from practice are saved on the doc as
-   marks: { <question key>: "good" | "shaky" }, keyed by the question's text so edits that
+   marks: { <question key>: "good" | "shaky" | "noidea" }, keyed by the question's text so edits that
    renumber the list keep them. */
 const ANSWERS_HEAD = /^\s*(#{1,6}\s*)?(\*\*)?\s*(answers?|answer key|solutions?)\s*:?\s*(\*\*)?\s*:?\s*$/i;
 const INLINE_ANS = /^\s*(\*\*)?\s*(answer|ans|solution)\s*(\*\*)?\s*[:.]\s*(\*\*)?\s*/i;

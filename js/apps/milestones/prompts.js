@@ -42,10 +42,13 @@ export function promptContext(m, step, docs = [], att = []) {
   const topic = !step ? m.title : own.length === 1 ? own[0] : own.length ? own.join(", ") : broad ? m.title : clean(step.topic || step.title) || m.title;
   // the units you can pick from to focus the prompt on
   const pool = !step ? topics : own.length > 1 ? own : broad ? topics : [];
-  // questions marked shaky in practice, as their text
+  // questions marked Shaky or No idea in practice, as their text (No idea ones say so)
   const shaky = [];
   for (const d of docs.filter(d => d.kind === "questions" && d.marks)) {
-    for (const q of parseQuestions(d.body)) if (d.marks[q.key] === "shaky") shaky.push(q.q.replace(/\s+/g, " ").slice(0, 300));
+    for (const q of parseQuestions(d.body)) {
+      const mk = d.marks[q.key];
+      if (mk === "shaky" || mk === "noidea") shaky.push((mk === "noidea" ? "(no idea at all) " : "") + q.q.replace(/\s+/g, " ").slice(0, 300));
+    }
   }
   const mine = x => !step || x.owner === `milestones:${m.id}` || x.owner === `milestones:${m.id}:${step.id}`;
   const files = att.filter(mine).map(f => f.name).slice(0, 10);
@@ -193,7 +196,7 @@ export const GROUPS = [
     { id: "mock", label: "Mock exam", out: "questions", full: true, desc: "A full practice exam over every topic, in the exam's usual mix, with points", opts: { count: 12, level: "hard", units: true },
       body: (c, o) => [`Write a full mock exam for ${c.what} covering ${scope(c, o)}.`, extra(`${o.count} questions, about the length of a 75-minute exam, ${MOCK[subjectOf(c)]}`, "Weight the topics the way an exam would, put the points in brackets after each question, and make them add up to 100.", LEVEL[o.level])] },
     { id: "shaky", label: "Fix what I got wrong", out: "guide", desc: "Re-teaches every question you marked Shaky, then checks you again",
-      needs: c => c.shaky.length ? "" : "Mark some practice questions Shaky first.",
+      needs: c => c.shaky.length ? "" : "Mark some practice questions Shaky or No idea first.",
       body: c => ["I got these practice questions wrong or wasn't sure about them:", list(c.shaky), "For each one: explain the idea behind it from scratch, solve it step by step saying why each step is taken, and name the mistake I probably made. Then give me one new question like it, with its answer right after, so I can check myself."] },
     { id: "live", label: "Quiz me live", out: "questions", live: true, desc: "Claude asks one question at a time and adapts, then sends back what you missed", opts: { count: 10, units: true },
       body: (c, o) => [`Quiz me on ${scope(c, o)}, one question at a time, like a tutor before the exam.`,

@@ -29,6 +29,7 @@ button.ms-card:hover{background:var(--accent-soft)}
 /* small tinted tag: shaky, guide, ... */
 .ms-tag{flex:none;font-size:11px;line-height:1.5;padding:1px 8px;border-radius:99px;white-space:nowrap;background:var(--tint-gray-bg);color:var(--tint-gray-fg)}
 .ms-tag.warm{background:var(--tint-warm-bg);color:var(--tint-warm-fg)}
+.ms-tag.red{background:var(--tint-red-bg);color:var(--tint-red-fg)}
 .ms-tag.green{background:var(--tint-green-bg);color:var(--tint-green-fg)}
 .ms-tag.blue{background:var(--tint-blue-bg);color:var(--tint-blue-fg)}
 .ms-tag.violet{background:var(--tint-violet-bg);color:var(--tint-violet-fg)}

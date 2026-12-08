@@ -144,6 +144,8 @@
 .np-mk.shaky{border:1.5px solid var(--k-orange,#e08a00);color:var(--k-orange-fg,#854f0b)}
 .np-mk.good[aria-pressed="true"]{background:var(--k-green,#3b7a16);color:#fff}
 .np-mk.shaky[aria-pressed="true"]{background:var(--k-orange,#e08a00);border-color:var(--k-orange,#e08a00);color:#fff}
+.np-mk.noidea{border:1.5px solid var(--bad,#d4471f);color:var(--tint-red-fg,#a8360f)}
+.np-mk.noidea[aria-pressed="true"]{background:var(--bad,#d4471f);border-color:var(--bad,#d4471f);color:#fff}
 .np-f{flex:none;display:flex;align-items:center;gap:8px;padding:10px 18px 14px;border-top:1px solid var(--k-line,var(--line));font:400 12.5px var(--k-sans,var(--f-ui));color:var(--k-muted,var(--muted))}
 .np-f>span{flex:1;min-width:0}
 .np-fb{height:34px;padding:0 12px;border-radius:99px;border:1px solid var(--k-line2,var(--line));background:var(--k-card,var(--panel));color:var(--k-ink,var(--ink));font:500 13px var(--k-sans,var(--f-ui));cursor:pointer;white-space:nowrap}
