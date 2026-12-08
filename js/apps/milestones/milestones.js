@@ -4,8 +4,10 @@
 // Saved through the shared store as items of app "milestones":
 //   { title, course, template, due (ms), deadlineKey?, blockedDays: [0-6], steps: [{ id, title, date (ms), estMin, done, kind?, topic?, part? (1 | 2, a heavy unit's two steps), rating? }], created, autoUnits? }
 //   Exams in Deadlines plan themselves (see "exams plan themselves"): id "m-dl-<deadline id>", autoUnits: the unit lines it was made with.
-//   Exam steps carry kind ("study" | "review"). A simple exam plan (simple: true, or more than 5 units when it isn't set)
-//   has a few bigger study steps that each cover several units: units: [unit lines, like "Derivatives (heavy)"] (see plan.js). Older plans may have "gather" | "first" | "quiz" | "practice" |
+//   Exam steps carry kind ("study" | "review"). A big exam plan (group "sessions" or "chapters", or more than 5 units when
+//   group isn't set; older plans: simple: true) has bigger study steps that each cover several units:
+//   units: [unit lines, like "Derivatives (heavy)"] (see plan.js). The plan keeps the lines it was made with, chapter
+//   headings ("# Trigonometry") included: units: [lines], group?, and how each lesson went: marks: { "<lesson, lowercase>": "good" | "shaky" } (lessons.js). Older plans may have "gather" | "first" | "quiz" | "practice" |
 //   "mistakes" | "cheat" | "night" | "again"; a finished "quiz" step there asks Got it / Shaky (rating "good" | "shaky").
 //   A Shaky study step adds one "again" step, { kind: "again", topic, ref: "step:<id>" }.
 //   Shaky practice questions share one "again" step per questions doc, { kind: "again", topic, ref: "qs:<doc id>", keys: [question keys] }.
@@ -18,7 +20,8 @@ import * as store from "../../store.js";
 import { svg } from "../../icons.js";
 import { dueLabel, toLocalInput } from "../deadlines/parse.js";
 import { knownCourses, courseColor } from "../deadlines/deadlines.js";
-import { TEMPLATES, DAY_NAMES, DEFAULT_BLOCKED, buildPlan, replan, shakyReviewDate, offBreaks, unitList, setUnitSize, SIZES, unitNames } from "./plan.js";
+import { TEMPLATES, DAY_NAMES, DEFAULT_BLOCKED, buildPlan, replan, shakyReviewDate, offBreaks, unitList, setUnitSize, SIZES, unitNames, unitText, GROUPS, groupFor } from "./plan.js";
+import { lessonsOf, lessonsIn, hasLessons, withMarks, sessionBody, shakyPile, lessonMap, sessionLessons, nextMark } from "./lessons.js";
 import { respace, balance, offDays } from "./spacing.js";
 import * as files from "../../files.js";
 import * as sync from "../../sync.js";
@@ -27,7 +30,7 @@ import { loadTemplates, openCreator, stepsFromPlan } from "./templates.js";
 import { listDocs, saveDoc, removeDoc, moveDocs, copyText, renderMd, openDocEditor, KINDS } from "./workspace.js";
 import { wireChecks } from "../../md.js";
 import { classNotesInto } from "../schedule/class.js";
-import { kit, appBar, linked as linkedCard, label as kLabel, ask } from "../kit.js";
+import { kit, appBar, linked as linkedCard, label as kLabel, ask, popMenu } from "../kit.js";
 import { appIcon } from "../../icons.js";
 import { openPractice, marksOf } from "./practice.js";
 import { openPrompts, promptContext, defaultPrompt } from "./prompts.js";
@@ -237,17 +240,20 @@ async function renderDetail(id) {
   }
   const hiddenN = sorted.length - shown.length;
   const tool = (act, icon, label) => `<button class="ms-tool" data-act="${act}" aria-label="${label}" title="${label}">${svg(icon)}</button>`;
+  const lessons = m.template === "exam" ? lessonsOf(m) : [], big = hasLessons(m, lessons);
   const stepRow = s => {
     const late = !s.done && s.date < now, isSel = s.id === sel;
-    const ask = (s.kind === "study" || s.kind === "quiz") && s.done && !s.rating && s.part !== 1;
-    const rated = s.rating ? `<button class="ms-tag ${s.rating === "good" ? "green" : "warm"}" data-act="rate-clear" title="Change how it went">${s.rating === "good" ? "got it" : "shaky"}</button>` : "";
+    // a session covers several lessons: they're marked one by one (lessons.js), not the step as a whole
+    const multi = !!(s.units && s.units.length > 1);
+    const ask = !multi && (s.kind === "study" || s.kind === "quiz") && s.done && !s.rating && s.part !== 1;
+    const rated = multi ? "" : s.rating ? `<button class="ms-tag ${s.rating === "good" ? "green" : "warm"}" data-act="rate-clear" title="Change how it went">${s.rating === "good" ? "got it" : "shaky"}</button>` : "";
     const hasAtt = onStep(s.id).length + docsOn(s.id).length > 0, pdf = onStep(s.id).find(files.isPdf);
     const when = s.done ? "" : `<span class="ms-when${late ? " late" : ""}">${esc(dayLabel(s.date))}<span class="ms-len"> · ${esc(lenLabel(s.estMin || 45))}</span>${late ? " · late" : ""}${s.offBreak ? `<span class="ms-moved"> · moved off ${esc(s.offBreak)}</span>` : s.movedFrom && now - (s.movedAt || 0) < 3 * 864e5 ? `<span class="ms-moved"> · moved from ${esc(shortDay(s.movedFrom))}</span>` : ""}</span>`;
     return `<div class="ms-step ${s.done ? "done" : ""} ${ask ? "ask" : ""} ${isSel ? "sel" : ""}" data-sid="${s.id}">
       <button class="ms-chk" data-act="toggle" aria-label="${s.done ? "Mark not done" : "Mark done"}"><span class="ms-cb">${s.done ? svg("check") : ""}</span></button>
       <div class="grow"><span class="ms-ttl">${esc(s.title)}</span>${when}
-        ${s.units && s.units.length > 1 && s.title !== "Full review" ? `<span class="ms-covers">${esc(unitNames(s.units).join(" · "))}</span>` : s.units && s.units.length > 1 ? `<span class="ms-covers">All ${s.units.length} units</span>` : ""}
-        ${ask ? `<span class="ms-rate"><span>How did ${s.units && s.units.length > 1 ? "these units" : esc(s.topic || "it")} go?</span><button class="pill-btn secondary" data-act="rate-good">Got it</button><button class="pill-btn secondary" data-act="rate-shaky">Shaky</button></span>` : ""}</div>
+        ${multi ? sessionBody(m, s, lessons) : ""}
+        ${ask ? `<span class="ms-rate"><span>How did ${esc(s.topic || "it")} go?</span><button class="pill-btn secondary" data-act="rate-good">Got it</button><button class="pill-btn secondary" data-act="rate-shaky">Shaky</button></span>` : ""}</div>
       ${rated}${pdf ? `<button class="ms-tag blue ms-markup" data-act="file" data-fid="${esc(pdf.id)}" title="Write on ${esc(pdf.name)}">${svg("filePen")}Mark up</button>` : hasAtt ? `<span class="ms-hasatt" title="Has notes or files">${svg("paperclip")}</span>` : ""}
       <span class="ms-tools">${tool("rename", "pencilLine", "Rename")}${tool("date", "calendar", "Change date")}${tool("est", "clock", "How long it takes")}${tool("rmstep", "trash2", "Remove step")}</span>
     </div>`;
@@ -282,7 +288,7 @@ async function renderDetail(id) {
               <button role="menuitem" data-act="add-open">${svg("plus")}Add a step</button>
               <button role="menuitem" data-act="replan" title="Spread the unfinished steps from today to the due date">${svg("refreshCw")}Re-plan from today</button>
               ${m.template === "exam" ? `<button role="menuitem" data-act="units">${svg("listChecks")}Split into units</button>` : ""}
-              ${simpleSwitch(m)}
+              ${groupItem(m)}
               <button role="menuitem" data-act="edit">${svg("pencilLine")}Edit plan</button>
               <button role="menuitem" class="danger" data-act="del">${svg("trash2")}Delete</button>
             </span></span>
@@ -295,6 +301,7 @@ async function renderDetail(id) {
     ${m.deadlineDone && p.d < p.n ? `<div class="ms-banner"><span class="grow"><b>You checked off the deadline</b><span>The steps left won't remind you anymore.</span></span><button class="ms-ob sm" data-act="finish">Mark all done</button></div>` : ""}
     ${m.template === "exam" ? `<div id="ms-need" hidden></div>` : ""}
     ${ck ? topRow(m, now, nx) : ""}
+    ${big ? shakyPile(lessons) : ""}
       <div class="ms-slab${ck ? " mc-slab" : ""}">${kLabel("Steps", "skips Fri and Sat")}${ck ? `<span class="ws-seg mc-view" role="group" aria-label="Show steps as"><button data-act="view-tiles" aria-selected="${view === "tiles"}">Tiles</button><button data-act="view-list" aria-selected="${view === "list"}">List</button></span>` : ""}</div>
       ${view === "tiles" ? tiles(sorted, now, nx, sel) : ""}
       <div class="ms-list ${addOpen ? "adding" : ""}" id="ms-steps"${view === "tiles" ? " hidden" : ""}>
@@ -302,6 +309,7 @@ async function renderDetail(id) {
         ${hiddenN ? `<button class="ms-morerow" data-act="more-steps">${svg("ellipsis")}${hiddenN} more step${hiddenN === 1 ? "" : "s"}</button>` : expanded && sorted.length > 6 ? `<button class="ms-morerow" data-act="more-steps">${svg("chevronDown", "up")}Show fewer</button>` : ""}
         <form class="ms-addstep" id="ms-addstep" autocomplete="off">${svg("plus")}<input placeholder="Add a step…" aria-label="Add a step"><button class="ms-ob sm" type="submit">Add</button></form>
       </div>
+      ${big ? lessonMap(m, lessons, lsnFilter) : ""}
       ${ck ? cards(m, now) : ""}
     </div><aside class="ms-ws" id="ms-ws" aria-label="Workspace"></aside></div>
     <div class="ms-drophint" id="ms-drophint" aria-hidden="true"></div>`;
@@ -340,6 +348,7 @@ let sel = null;       // selected step id, or null for the whole project
 let openDoc = null;   // unused now that docs open in a reader; kept so older calls stay harmless
 let expanded = false; // long step list shown in full
 let addOpen = false;  // the "Add a step" row is showing
+let lsnFilter = "all"; // the lesson map shows: "all" | "shaky" | "open"
 let ws = null;        // what the last renderDetail loaded: { id, m, att, docs }
 const DOC_ICON = { note: "fileText", guide: "notebook", questions: "circleHelp" };
 const DOC_KIND = { note: { tint: "gray", tag: "note" }, guide: { tint: "blue", tag: "guide" }, questions: { tint: "violet", tag: "questions" } };
@@ -363,7 +372,12 @@ function drawWorkspace() {
   const stepOf = owner => { const s = String(owner).slice(ownerOf(id).length + 1); return s && m.steps.some(x => x.id === s) ? s : null; };
   const here = x => stepOf(x.owner) === (step ? step.id : null);
   const myDocs = docs.filter(here), myFiles = att.filter(here);
-  const also = step ? [...docs.filter(d => !stepOf(d.owner)).map(d => d.title), ...att.filter(f => !stepOf(f.owner)).map(f => f.name)] : [];
+  // what's on the whole plan, counted by kind: "2 study guides · 3 files"
+  const allDocs = docs.filter(d => !stepOf(d.owner)), allFiles = att.filter(f => !stepOf(f.owner));
+  const nOf = (n, one) => n ? `${n} ${one}${n === 1 ? "" : "s"}` : "";
+  const also = step ? [nOf(allDocs.filter(d => d.kind === "guide").length, "study guide"), nOf(allDocs.filter(d => d.kind === "questions").length, "question set"),
+    nOf(allDocs.filter(d => d.kind !== "guide" && d.kind !== "questions").length, "note"), nOf(allFiles.length, "file")].filter(Boolean) : [];
+  const lessonList = step && step.units && step.units.length > 1 ? sessionLessons(step, lessonsOf(m)) : "";
   const steps = [...m.steps].sort((a, b) => a.date - b.date);
   const docRow = d => {
     const guide = d.kind === "guide", qm = d.kind === "questions" ? marksOf(d) : null, qs = qm ? qm.n : 0;
@@ -403,6 +417,7 @@ function drawWorkspace() {
       <span class="ws-seg" role="tablist"><button role="tab" data-act="ws-step" aria-selected="${!!step}">This step</button><button role="tab" data-act="ws-all" aria-selected="${!step}">Whole ${whole}</button></span>
     </div>
     <div class="ws-what"><b>${esc(step ? step.title : m.title)}</b><span>${esc(wsSub)}</span></div>
+    ${lessonList}
     <span class="ws-btns">
         <button class="ms-ob sm" data-act="ws-note">${svg("plus")}Note</button>
         <label class="ms-ob sm ws-file" tabindex="0">${svg("paperclip")}File<input type="file" id="ms-fpick" multiple hidden></label></span>
@@ -413,7 +428,7 @@ function drawWorkspace() {
       ${myDocs.map(docRow).join("")}${myFiles.map(fileRow).join("")}
       ${myDocs.length || myFiles.length ? "" : `<label class="ws-empty ws-dropzone">${svg("upload")}<b>Drop files here</b><span>Or <u>choose files</u>, or paste with Ctrl+V. Whole folders work too.${step ? "" : " A rubric goes on the submit step by itself."}</span><input type="file" class="ws-fpick2" multiple hidden></label>`}
     </div>
-    ${also.length ? `<button class="ws-also" data-act="ws-all">Also on the whole ${whole}: <span>${esc(also.join(", "))}</span></button>` : ""}
+    ${also.length ? `<button class="ws-also" data-act="ws-all">On the whole ${whole}: <span>${esc(also.join(" · "))}</span></button>` : ""}
     </section>
     <section class="ak-card ws-prompt">
       <span class="ws-pic">${svg("sparkles")}</span>
@@ -591,12 +606,13 @@ async function fillUnits(r, d) {
   if (!was || m.steps.some(s => s.done)) return;
   // you split it yourself: the units on the steps aren't the ones it was made with anymore
   const mine = unitsOfSteps(m.steps.filter(s => s.kind === "study" && (s.topic || s.units)));
-  if (!sameLines(mine, was.map(l => unitLineOf(l)))) return;
+  const real = l => l.filter(x => !/^\s*#/.test(x));   // chapter headings aren't units
+  if (!sameLines(mine, real(was).map(l => unitLineOf(l)))) return;
   const units = await syllabusUnits(d.course, m.due || d.due);
-  if (!units.length || sameLines(units.map(l => unitLineOf(l)), mine)) return;
+  if (!real(units).length || sameLines(real(units).map(l => unitLineOf(l)), mine)) return;
   const { noUnits, ...rest } = m;
   await store.put(APP, r.id, { ...rest, autoUnits: units,
-    steps: buildPlan("exam", Date.now(), m.due, m.blockedDays || DEFAULT_BLOCKED, { topics: unitList(units.join("\n")), simple: m.simple }) });
+    steps: buildPlan("exam", Date.now(), m.due, m.blockedDays || DEFAULT_BLOCKED, { topics: unitList(units.join("\n")), simple: m.simple, group: m.group }) });
 }
 /** A unit line as unitsOfSteps writes it ("Tuples (heavy)"), so typed and read-back lines compare. */
 const unitLineOf = l => { const [u] = unitList(l); return u ? (u.size === "normal" ? u.title : `${u.title} (${u.size})`) : l; };
@@ -619,7 +635,8 @@ function planRows(steps) {
     const size = s.part ? "heavy" : (s.estMin || 60) <= 30 ? "light" : "normal";
     const chip = s.kind === "study" && s.topic && s.part !== 2
       ? `<button type="button" class="ms-size" data-size-unit="${esc(s.topic)}" data-size="${size}" title="How big this unit is. Click to change.">${SIZE_LABEL[size]}</button>` : "";
-    return `<div><span>${esc(dueLabel(s.date))}</span><em>${esc(s.title)}</em>${chip}</div>`;
+    const n = s.units && s.units.length > 1 ? ` · ${s.units.length} lessons` : "";
+    return `<div><span>${esc(dueLabel(s.date))}</span><em>${esc(s.title)}${n}</em>${chip}</div>`;
   }).join("");
 }
 /** The size buttons in the preview, and "Get them from your AI" (copies a prompt that asks for the units). */
@@ -641,6 +658,7 @@ function wireUnitsBox(f, box, redraw, info) {
     }
   });
 }
+const CHAPTERS = 'If the units come in chapters or modules, put a line like "# Chapter name" before each chapter\'s units.';
 /** A prompt that turns a syllabus, review sheet or study guide into the units box's list. */
 function unitsPrompt({ title, course, due }) {
   const when = due ? ` on ${new Date(due).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}` : "";
@@ -649,38 +667,122 @@ function unitsPrompt({ title, course, due }) {
     "From my syllabus below, list the units or topics this exam covers, in the order they were taught. If I also paste a review sheet, it wins over the syllabus.",
     "One per line and nothing else: no numbers, no bullets, no intro, no explanations. Keep each name short (2 to 5 words).",
     'After a unit that is big or hard, add " (heavy)". After a small or easy one, add " (light)". Leave the rest as they are.',
-    ...syllabusBlock(syl)].join("\n");
+    CHAPTERS, ...syllabusBlock(syl)].join("\n");
   return [`I have an exam${title ? ` (${title})` : ""}${course ? ` for ${course}` : ""}${when}.`,
     "From what I paste below (syllabus, review sheet, study guide or lecture list), list the units or topics this exam covers, in the order they were taught.",
     "One per line and nothing else: no numbers, no bullets, no intro, no explanations. Keep each name short (2 to 5 words).",
     'After a unit that is big or hard, add " (heavy)". After a small or easy one, add " (light)". Leave the rest as they are.',
-    "", "Here it is:", ""].join("\n");
+    CHAPTERS, "", "Here it is:", ""].join("\n");
 }
-/* ---------- fewer, bigger steps ----------
-   An exam plan can have one step per unit, or a few review sessions that each cover several units
-   (plan.js, simplePlan). The menu switches between them; finished steps and reviews stay. */
+/* ---------- grouping a big exam's lessons ----------
+   An exam plan puts its units on the plan one of three ways (plan.js GROUPS): a few review sessions,
+   one step per chapter, or one step per lesson. "Group lessons…" in the menu picks; finished steps and
+   reviews stay. Saved on the milestone: group ("sessions" | "chapters" | "lessons"; older plans: simple). */
 const openUnitSteps = m => m.steps.filter(s => !s.done && s.kind === "study" && (s.topic || s.units));
-function simpleSwitch(m) {
-  if (m.template !== "exam" || m.due < Date.now()) return "";
-  const open = openUnitSteps(m), units = unitsOfSteps(open);
-  if (open.some(s => s.units)) return units.length > 1 ? `<button role="menuitem" data-act="simple-off">${svg("listChecks")}One step per unit</button>` : "";
-  return open.length > 2 ? `<button role="menuitem" data-act="simple-on">${svg("layers")}Fewer, bigger steps</button>` : "";
+/** The units still to study, with their chapters from the list the plan was made with. */
+function openUnitList(m) {
+  const ch = new Map(unitList((m.units || m.autoUnits || []).join("\n")).map(u => [u.title.toLowerCase(), u.chapter]));
+  return unitList(unitsOfSteps(openUnitSteps(m)).join("\n")).map(u => ch.get(u.title.toLowerCase()) ? { ...u, chapter: ch.get(u.title.toLowerCase()) } : u);
 }
-async function regroup(m, simple) {
-  const units = unitList(unitsOfSteps(openUnitSteps(m)).join("\n"));
-  if (!units.length) return;
-  const breaks = await loadBreaks(), space = await spacing(), blocked = m.blockedDays || DEFAULT_BLOCKED, now = Date.now();
-  const fresh = buildPlan("exam", now, m.due, blocked, { topics: units, simple }).filter(s => s.kind === "study");
+const groupItem = m => m.template === "exam" && m.due > Date.now() && openUnitList(m).length > 2
+  ? `<button role="menuitem" data-act="group">${svg("layers")}Group lessons…</button>` : "";
+/** The plan with its open units grouped another way. */
+function regroupSteps(m, group, breaks, space) {
+  const units = openUnitList(m), blocked = m.blockedDays || DEFAULT_BLOCKED, now = Date.now();
+  const fresh = units.length ? buildPlan("exam", now, m.due, blocked, { topics: units, group }).filter(s => s.kind === "study") : [];
   const keep = m.steps.filter(s => s.done || s.kind !== "study" || !(s.topic || s.units));
-  let steps = offBreaks([...keep, ...fresh], now, m.due, breaks, blocked).steps;
-  steps = respace({ ...m, steps }, space.all, now, space.ctx).steps.sort((a, b) => a.date - b.date);
+  const steps = offBreaks([...keep, ...fresh], now, m.due, breaks, blocked).steps;
+  return { units, fresh, steps: respace({ ...m, steps }, space.all, now, space.ctx).steps.sort((a, b) => a.date - b.date) };
+}
+async function regroup(m, group) {
+  const breaks = await loadBreaks(), space = await spacing();
+  const { units, fresh, steps } = regroupSteps(m, group, breaks, space);
+  if (!units.length) return;
   const before = m.steps;
-  await update(m.id, x => ({ ...x, simple, steps }));
+  await update(m.id, x => { const { simple, ...rest } = x; return { ...rest, group, steps }; });
   renderDetail(m.id);
-  ctx0.toast(simple ? `${units.length} units in ${fresh.length} review session${fresh.length === 1 ? "" : "s"}` : `One step for each of ${units.length} units`, { label: "Undo", run: async () => {
+  ctx0.toast(`${units.length} lessons in ${fresh.length} step${fresh.length === 1 ? "" : "s"}`, { label: "Undo", run: async () => {
     const t = document.querySelector(".toast"); if (t) t.hidden = true;
-    await update(m.id, x => ({ ...x, simple: m.simple, steps: before })); if (current === m.id) renderDetail(m.id);
+    await update(m.id, x => ({ ...x, group: m.group, simple: m.simple, steps: before })); if (current === m.id) renderDetail(m.id);
   } });
+}
+const GROUP_DESC = { sessions: "A few evenings of about two hours, cut where a chapter ends", chapters: "Each chapter gets its own step, a long one two nights",
+  lessons: "Every lesson gets its own step" };
+/** The three ways as buttons, the one in use pressed. Chapters needs chapter headings. */
+const groupBtns = (pick, hasCh) => Object.entries(GROUPS).map(([k, label]) => {
+  const off = k === "chapters" && !hasCh;
+  return `<button type="button" data-group="${k}" aria-pressed="${k === pick}" ${off ? "disabled" : ""}><b>${label}</b><span>${off ? "Needs chapters: put a line like “# Trigonometry” before each chapter's units" : GROUP_DESC[k]}</span></button>`;
+}).join("");
+async function openGroups(m) {
+  const breaks = await loadBreaks(), space = await spacing(), units = openUnitList(m), hasCh = units.some(u => u.chapter);
+  let pick = groupFor(units.length, m);
+  if (pick === "chapters" && !hasCh) pick = "sessions";
+  const back = document.createElement("div"); back.className = "ap-back";
+  back.innerHTML = `<form class="ap-sheet ms-sheet" role="dialog" aria-modal="true" aria-label="Group lessons" autocomplete="off">
+    <h2>Group lessons</h2>
+    <p class="note" style="margin:0">${units.length} lessons still to study. Finished steps and reviews stay.</p>
+    <div class="ms-gopts" id="mg-opts"></div>
+    <label><span>New steps</span><div class="ms-preview" id="mg-preview"></div></label>
+    <div class="acts"><span></span><span style="display:flex;gap:8px"><button type="button" class="pill-btn secondary" data-cancel>Cancel</button><button class="pill-btn" type="submit">Use this</button></span></div>
+  </form>`;
+  root.appendChild(back);
+  const f = back.querySelector("form"), close = () => back.remove();
+  const draw = () => {
+    f.querySelector("#mg-opts").innerHTML = groupBtns(pick, hasCh);
+    f.querySelector("#mg-preview").innerHTML = planRows(regroupSteps(m, pick, breaks, space).steps.filter(s => !s.done));
+  };
+  back.addEventListener("click", e => {
+    if (e.target === back || e.target.closest("[data-cancel]")) return close();
+    const b = e.target.closest("[data-group]"); if (b && !b.disabled) { pick = b.dataset.group; draw(); }
+  });
+  f.onsubmit = async e => { e.preventDefault(); close(); await regroup(m, pick); };
+  draw();
+}
+
+/* ---------- lessons on a big exam (lessons.js) ---------- */
+/** Prompts for some lessons, opened on one: the session's own when they're all in it, else the whole exam's. */
+function practiceLessons(id, titles, sid, kind = "practice") {
+  const m = ws.m, keys = new Set(titles.map(t => t.toLowerCase()));
+  const s = sid ? m.steps.find(x => x.id === sid) : null;
+  const step = s && s.units && unitNames(s.units).filter(t => keys.has(t.toLowerCase())).length === titles.length ? s : null;
+  const owner = ownerOf(id, step ? step.id : null);
+  openPrompts(root, { m, step, docs: ws.docs, att: ws.att, toast: ctx0.toast, focus: titles, start: kind,
+    save: doc => saveDoc({ ...doc, owner }), onSaved: nid => { openDoc = nid; renderDetail(id); } });
+}
+async function lessonAct(act, btn, id, sid) {
+  const markAs = async (titles, mark) => { await update(id, m => withMarks(m, titles, mark)); renderDetail(id); };
+  if (act === "lsn-pick") {
+    btn.setAttribute("aria-pressed", String(btn.getAttribute("aria-pressed") !== "true"));
+    const box = btn.closest(".ml-rate"), n = box.querySelectorAll('[aria-pressed="true"]').length;
+    box.querySelector('[data-act="lsn-save"]').textContent = n ? `Save · ${n} shaky` : "Save";
+  } else if (act === "lsn-save" || act === "lsn-none") {
+    const box = btn.closest(".ml-rate"), chips = [...box.querySelectorAll("[data-lesson]")];
+    const shaky = act === "lsn-save" ? chips.filter(c => c.getAttribute("aria-pressed") === "true").map(c => c.dataset.lesson) : [];
+    const good = chips.map(c => c.dataset.lesson).filter(t => !shaky.includes(t));
+    await update(id, m => withMarks(withMarks(m, good, "good"), shaky, "shaky"));
+    if (shaky.length) {
+      const r = await addReview(id, { topic: shaky.length > 3 ? `${shaky.slice(0, 3).join(", ")} +${shaky.length - 3}` : shaky.join(", "), ref: `step:${box.dataset.sess}` });
+      if (r) reviewToast(id, [r]);
+    } else ctx0.toast(`All ${good.length} marked got it`);
+    renderDetail(id);
+  } else if (act === "lsn-practice") {
+    practiceLessons(id, JSON.parse(btn.dataset.lessons || "[]"), sid || (btn.closest("#ms-ws") ? sel : null));
+  } else if (act === "lsn-cycle") {
+    const t = btn.closest("[data-lesson]").dataset.lesson, l = lessonsOf(ws.m).find(x => x.title === t);
+    await markAs([t], nextMark(l && l.mark));
+  } else if (act === "lsn-filter") {
+    lsnFilter = btn.dataset.f || "all"; renderDetail(id);
+  } else if (act === "lsn-tile") {
+    const t = btn.dataset.lesson, l = lessonsOf(ws.m).find(x => x.title === t) || { mark: null, sid: null };
+    popMenu(btn, [
+      { label: "Quick checks on it", icon: "play", run: () => practiceLessons(id, [t], l.sid, "practice") },
+      { label: "Study guide", icon: "notebook", run: () => practiceLessons(id, [t], l.sid, "guide") },
+      { label: "Quiz me live", icon: "sparkles", run: () => practiceLessons(id, [t], l.sid, "live") },
+      l.mark !== "good" && { label: "Mark got it", icon: "check", run: () => markAs([t], "good") },
+      l.mark !== "shaky" && { label: "Mark shaky", icon: "circleHelp", run: () => markAs([t], "shaky") },
+      l.mark && { label: "Clear the mark", icon: "x", run: () => markAs([t], null) },
+    ]);
+  }
 }
 
 /** "Split into units" on an exam plan: unfinished study steps become one step per unit. Finished steps,
@@ -694,8 +796,8 @@ async function openUnits(m) {
   back.innerHTML = `<form class="ap-sheet ms-sheet" role="dialog" aria-modal="true" aria-label="Split into units" autocomplete="off">
     <h2>Split into units</h2>
     <p class="note" style="margin:0">Each unit gets its own study step before the final review. Finished steps stay.</p>
-    <label for="mu-units"><span class="ms-units-h">Units (one per line)${fromSyl.length ? `<button type="button" class="ms-syl" data-syl>From the syllabus (${fromSyl.length})</button>` : ""}<button type="button" class="ms-syl" data-ai>Get them from your AI</button></span>
-      <textarea class="field" name="units" id="mu-units" placeholder="Functions\nRate of change\nDerivatives (heavy)">${esc(current.join("\n"))}</textarea></label>
+    <label for="mu-units"><span class="ms-units-h">Units (one per line, “# Chapter” starts a chapter)${fromSyl.length ? `<button type="button" class="ms-syl" data-syl>From the syllabus (${fromSyl.length})</button>` : ""}<button type="button" class="ms-syl" data-ai>Get them from your AI</button></span>
+      <textarea class="field" name="units" id="mu-units" placeholder="# Limits\nRate of change\nDerivatives (heavy)\n# Applications\nOptimization">${esc(unitText(openUnitList(m)) || current.join("\n"))}</textarea></label>
     <label><span>New steps</span><div class="ms-preview" id="mu-preview"></div></label>
     <span class="ap-err" id="mu-err"></span>
     <div class="acts"><span></span><span style="display:flex;gap:8px"><button type="button" class="pill-btn secondary" data-cancel>Cancel</button><button class="pill-btn" type="submit">Split</button></span></div>
@@ -706,7 +808,7 @@ async function openUnits(m) {
   const build = () => {
     const units = unitList(f.units.value).filter(u => !doneTopics.has(u.title.toLowerCase()));
     if (!units.length || m.due < Date.now()) return [];
-    const fresh = buildPlan("exam", Date.now(), m.due, blocked, { topics: units, simple: m.simple }).filter(s => s.kind === "study");
+    const fresh = buildPlan("exam", Date.now(), m.due, blocked, { topics: units, simple: m.simple, group: m.group }).filter(s => s.kind === "study");
     const keep = m.steps.filter(s => s.done || s.kind !== "study");
     const steps = offBreaks([...keep, ...fresh], Date.now(), m.due, breaks, blocked).steps;
     return respace({ ...m, steps }, space.all, Date.now(), space.ctx).steps.sort((a, b) => a.date - b.date);
@@ -725,7 +827,8 @@ async function openUnits(m) {
     const steps = build();
     if (!steps.length) { f.querySelector("#mu-err").textContent = "Add at least one unit."; return; }
     const n = steps.filter(s => s.kind === "study" && !s.done).length;
-    await update(m.id, x => ({ ...x, steps }));
+    const lines = f.units.value.split("\n").map(l => l.trim()).filter(Boolean);
+    await update(m.id, x => ({ ...x, units: lines, steps }));
     close(); renderDetail(m.id); ctx0.toast(`Split into ${n} unit${n === 1 ? "" : "s"}`);
   };
   setTimeout(() => f.units.focus(), 50);
@@ -756,6 +859,7 @@ async function openSheet({ edit, prefill = {} } = {}) {
     </div>
     <div class="ms-tpl-l"><span>Template</span><div class="ms-tpls" id="ms-tpls"></div></div>
     <label id="ms-extra-l" for="ms-extra" hidden><span id="ms-extra-h"></span><textarea class="field" name="extra" id="ms-extra"></textarea></label>
+    <div class="ms-tpl-l" id="ms-group-l" hidden><span>Group the lessons</span><div class="ms-gopts row" id="ms-group"></div></div>
     <label>Skip these days<div class="ap-days">${DAY_NAMES.map((d, i) => `<button type="button" data-day="${i}" aria-pressed="${blocked.includes(i)}">${d}</button>`).join("")}</div></label>
     ${edit ? `<p class="note" style="margin:0" id="ms-edit-note"></p>` : ""}
     <label id="ms-preview-l" ${edit ? "hidden" : ""}><span>${edit ? "New steps" : "Plan"}</span><div class="ms-preview" id="ms-preview"></div></label>
@@ -769,10 +873,25 @@ async function openSheet({ edit, prefill = {} } = {}) {
   back.addEventListener("click", e => { if (e.target === back) close(); });
   f.querySelector('[data-act="cancel"]').onclick = close;
 
+  // a big exam (more than 5 units): sessions, chapters or lessons; null = what groupFor picks
+  let sheetGroup = edit && edit.group || null;
+  const drawGroup = () => {
+    const l = f.querySelector("#ms-group-l"), units = template === "exam" ? unitList(f.querySelector("#ms-extra")?.value || "") : [];
+    l.hidden = units.length <= 5;
+    if (l.hidden) return;
+    const hasCh = units.some(u => u.chapter);
+    let pick = groupFor(units.length, { group: sheetGroup });
+    if (pick === "chapters" && !hasCh) pick = "sessions";
+    f.querySelector("#ms-group").innerHTML = groupBtns(pick, hasCh);
+  };
+  f.querySelector("#ms-group").addEventListener("click", e => {
+    const b = e.target.closest("[data-group]"); if (!b || b.disabled) return;
+    e.preventDefault(); sheetGroup = b.dataset.group; preview();
+  });
   const opts = () => {
     const extra = (f.querySelector("#ms-extra")?.value || "");
     const t = mineOf(template);
-    return t ? { steps: t.steps } : template === "exam" ? { topics: unitList(extra) } : template === "custom" ? { lines: extra.split("\n") } : {};
+    return t ? { steps: t.steps } : template === "exam" ? { topics: unitList(extra), group: sheetGroup || undefined } : template === "custom" ? { lines: extra.split("\n") } : {};
   };
   // template picker: the built-in ones, then yours, then a button to make one
   const drawTpls = () => {
@@ -798,6 +917,7 @@ async function openSheet({ edit, prefill = {} } = {}) {
   const swapping = () => !!edit && template !== startTpl;
   const preview = () => {
     const box = f.querySelector("#ms-preview"); if (!box) return;
+    drawGroup();
     if (edit) {
       const sw = swapping();
       f.querySelector("#ms-preview-l").hidden = !sw;
@@ -816,7 +936,7 @@ async function openSheet({ edit, prefill = {} } = {}) {
   const showExtra = () => {
     const l = f.querySelector("#ms-extra-l"); if (!l) return;
     l.hidden = !(template === "exam" || template === "custom");
-    f.querySelector("#ms-extra-h").innerHTML = template === "exam" ? `Units (optional, one per line: each one gets its own study step)<button type="button" class="ms-syl" data-syl hidden></button><button type="button" class="ms-syl" data-ai>Get them from your AI</button>` : "Your steps (one per line)";
+    f.querySelector("#ms-extra-h").innerHTML = template === "exam" ? `Units (optional, one per line, “# Chapter” starts a chapter)<button type="button" class="ms-syl" data-syl hidden></button><button type="button" class="ms-syl" data-ai>Get them from your AI</button>` : "Your steps (one per line)";
     f.querySelector("#ms-extra").placeholder = template === "exam" ? "Functions\nRate of change\nDerivatives (heavy)" : "Email the professor\nFirst draft\nFinal version";
     if (template === "exam") sylCheck();
   };
@@ -838,6 +958,12 @@ async function openSheet({ edit, prefill = {} } = {}) {
   wireUnitsBox(f, f.querySelector("#ms-extra"), preview, () => ({ title: f.title.value.trim(), course: f.course.value.trim(), due: dueMs() }));
   showExtra(); preview();
 
+  // an exam keeps the units it was made with (and their chapters) for the lesson map
+  const examBits = () => {
+    if (template !== "exam") return {};
+    const lines = (f.querySelector("#ms-extra")?.value || "").split("\n").map(l => l.trim()).filter(Boolean);
+    return { ...(lines.length ? { units: lines } : {}), ...(sheetGroup ? { group: sheetGroup } : {}) };
+  };
   f.onsubmit = async e => {
     e.preventDefault();
     const err = f.querySelector("#ms-err"); err.textContent = "";
@@ -850,7 +976,7 @@ async function openSheet({ edit, prefill = {} } = {}) {
         const fresh = plan(template, Date.now(), due, blocked, opts());
         if (!fresh.length) { err.textContent = "Add at least one step."; return; }
         const own = mineOf(template), { templateName, ...rest } = edit;
-        await save({ ...rest, title, course, due, blockedDays: blocked, template, ...(own ? { templateName: own.name } : {}),
+        await save({ ...rest, title, course, due, blockedDays: blocked, template, ...(own ? { templateName: own.name } : {}), ...examBits(),
           steps: [...edit.steps.filter(s => s.done), ...fresh] });
         close(); renderDetail(edit.id); ctx0.toast(`Switched to ${own ? own.name : TEMPLATES[template]?.label || "your list"}: ${fresh.length} new step${fresh.length === 1 ? "" : "s"}.`); return;
       }
@@ -864,7 +990,7 @@ async function openSheet({ edit, prefill = {} } = {}) {
     if (!steps.length) { err.textContent = "Add at least one step."; return; }
     const id = "m-" + uid();
     const own = mineOf(template);
-    await save({ id, title, course, due, template, ...(own ? { templateName: own.name } : {}), blockedDays: blocked, steps, deadlineKey: m.deadlineKey || "", created: Date.now() });
+    await save({ id, title, course, due, template, ...(own ? { templateName: own.name } : {}), blockedDays: blocked, steps, deadlineKey: m.deadlineKey || "", created: Date.now(), ...examBits() });
     close();
     go(id);
     ctx0.toast(`Planned ${steps.length} steps for “${title}”`);
@@ -1064,6 +1190,7 @@ async function mount(el, ctx) {
         save: doc => saveDoc({ ...doc, owner }), onSaved: nid => { openDoc = nid; renderDetail(id); } });
       return;
     }
+    if (act && act.startsWith("lsn-") && ws) { await lessonAct(act, e.target.closest("[data-act]"), id, sid); return; }
     if (act === "toggle") {
       const m = await update(id, m => ({ ...m, steps: m.steps.map(s => s.id === sid ? { ...s, done: !s.done } : s) }));
       if (m && !m.steps.some(s => !s.done)) ctx0.toast(`All steps done for “${m.title}”. Nice work.`);
@@ -1140,8 +1267,8 @@ async function mount(el, ctx) {
       openCreator(root, { prefill: { name: tplLabel(raw) === "Custom" ? raw.title : `My ${tplLabel(raw).toLowerCase()}`, steps: stepsFromPlan({ id, ...raw }) }, toast: ctx0.toast });
     } else if (act === "units") {
       const raw = await store.get(APP, id); if (raw) openUnits({ id, ...raw });
-    } else if (act === "simple-on" || act === "simple-off") {
-      const raw = await store.get(APP, id); if (raw) await regroup({ id, ...raw }, act === "simple-on");
+    } else if (act === "group") {
+      const raw = await store.get(APP, id); if (raw) openGroups({ id, ...raw });
     } else if (act === "edit") {
       const raw = await store.get(APP, id); openSheet({ edit: { id, ...raw } });
     } else if (act === "del") {

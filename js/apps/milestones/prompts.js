@@ -34,7 +34,7 @@ export function promptContext(m, step, docs = [], att = []) {
   const clean = t => String(t || "").replace(/^(study|review)\s*(\(\d+ of \d+\))?\s*:\s*/i, "").trim();
   const topical = s => !s.units && !["review", "night", "again"].includes(s.kind) && (!!s.topic || !/^(study|final review|full review|review \d+ shaky)/i.test(s.title || ""));
   // a simple plan's review sessions list their units (plan.js); a plan made from units remembers them too
-  const fromUnits = [...m.steps.flatMap(s => unitNames(s.units)), ...unitNames(m.autoUnits)];
+  const fromUnits = [...m.steps.flatMap(s => unitNames(s.units)), ...unitNames(m.units || m.autoUnits)];
   const topics = [...new Set([...fromUnits, ...m.steps.filter(topical).map(s => clean(s.topic || s.title))].filter(Boolean))];
   const own = step ? unitNames(step.units) : [];
   // a step that isn't about one unit (a review session, the final review, "Study (1 of 3)") can focus on any of its units
@@ -55,7 +55,9 @@ export function promptContext(m, step, docs = [], att = []) {
   const math = /^(MA|MATH|STAT|STATS?)\s*\d/i.test(course) || MATH.test(hay);
   const code = /^(CS|CSCI|CIS|CNIT|ECE|INFO|DS)\s*\d/i.test(course) || m.template === "project" || CODE.test(hay);
   // how you rated the topics you've studied: Got it and Shaky
-  const rated = r => [...new Set(m.steps.filter(s => s.rating === r && s.topic).map(s => clean(s.topic)))];
+  // (a big exam marks its lessons one by one: m.marks, see lessons.js)
+  const marked = r => Object.entries(m.marks || {}).filter(([, v]) => v === r).map(([k]) => topics.find(t => t.toLowerCase() === k) || k);
+  const rated = r => [...new Set([...m.steps.filter(s => s.rating === r && s.topic).map(s => clean(s.topic)), ...marked(r)])];
   // questions you already have, so new ones don't repeat them
   const have = docs.filter(d => d.kind === "questions").flatMap(d => parseQuestions(d.body).map(q => q.q.replace(/\s+/g, " ").slice(0, 120))).slice(0, 25);
   const mins = m.steps.filter(s => !s.done).reduce((n, s) => n + (s.estMin || 0), 0);
@@ -286,8 +288,10 @@ export function buildPrompt(p, c, { file = "", opts = null } = {}) {
   if (c.step && p.id !== "shaky") lines.push(`Right now I'm on this step: ${c.step.title}.`);
   if (c.exam && c.topics.length && p.id !== "shaky" && !c.step && !o.units) lines.push(`Topics on the exam: ${c.topics.join("; ")}.`);
   if (c.exam && p.id !== "shaky") {
-    const weak = c.weak.filter(t => t !== c.topic || !c.step), solid = c.solid.filter(t => !weak.includes(t));
-    if (weak.length) lines.push(`I'm shaky on ${andList(weak)}, so spend more time there${solid.length ? ` and less on ${andList(solid)}, which I've got` : ""}.`);
+    // only the units this prompt is about; a long "got it" list (a big exam's lessons) is left out
+    const about = t => !o.units || o.units.some(u => u.toLowerCase() === t.toLowerCase());
+    const weak = c.weak.filter(t => (t !== c.topic || !c.step) && about(t)), solid = c.solid.filter(t => !weak.includes(t) && about(t));
+    if (weak.length) lines.push(`I'm shaky on ${andList(weak)}, so spend more time there${solid.length && solid.length <= 8 ? ` and less on ${andList(solid)}, which I've got` : ""}.`);
     else if (solid.length) lines.push(`I'm already solid on ${andList(solid)}, so go lighter there.`);
   }
   if (c.step && c.step.rating === "shaky") lines.push(`I rated ${c.topic} as shaky, so don't skip the basics.`);
@@ -332,7 +336,8 @@ const fileFor = (p, c, o) => `gooseos-${slugOf(focusOf(c, o)) || "plan"}-${slugO
 const slugOf = s => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 28).replace(/-$/, "");
 const runKey = () => "r-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const baseName = n => String(n || "").toLowerCase().replace(/\s*\(\d+\)(?=\.[a-z0-9]+$)/, "").trim();
-export function openPrompts(root, { m, step, docs, att, toast, save, onSaved }) {
+/** The prompt sheet. focus: unit titles to start the prompt on (lessons.js "Practice these"); start: a prompt id to open straight away. */
+export function openPrompts(root, { m, step, docs, att, toast, save, onSaved, focus, start }) {
   const c = promptContext(m, step, docs, att), home = homeGroup(c);
   const groups = [...GROUPS.filter(g => g.id === home), ...GROUPS.filter(g => g.id === "any" && home !== "any"), ...GROUPS.filter(g => g.id !== home && g.id !== "any")];
   const back = document.createElement("div"); back.className = "ap-back";
@@ -364,6 +369,7 @@ export function openPrompts(root, { m, step, docs, att, toast, save, onSaved }) 
   let o = {};
   function drawOne(p) {
     cur = p; run = null; o = optionsFor(p, c);
+    if (focus && o.units) { const k = new Set(focus.map(t => String(t).toLowerCase())), f = c.pool.filter(t => k.has(t.toLowerCase())); if (f.length) o.units = f; }
     const file = fileFor(p, c, o), text = buildPrompt(p, c, { file, opts: o }), blanks = (text.match(/\[[^\]]+\]/g) || []).length;
     sheet.innerHTML = `<div class="pr-h"><button class="icon-btn" data-back aria-label="All prompts">${svg("chevronLeft")}</button><h2>${esc(p.label)}</h2><button class="icon-btn" data-x aria-label="Close">${svg("x")}</button></div>
       <span class="pr-hint">For ${esc(c.step ? `${c.topic} · ${c.m.title}` : c.m.title)}${blanks ? `. Fill in the part${blanks === 1 ? "" : "s"} in [brackets] in Claude` : ""}${p.mat && c.files.length ? `, and attach ${esc(andList(c.files))}` : ""}.${c.syllabus ? ` Your ${esc(c.course)} syllabus is added at the end.` : ""}</span>
@@ -434,4 +440,6 @@ export function openPrompts(root, { m, step, docs, att, toast, save, onSaved }) 
   sheet.addEventListener("dragleave", e => { if (!sheet.contains(e.relatedTarget)) sheet.classList.remove("dragging"); });
   sheet.addEventListener("drop", e => { if (!cur) return; e.preventDefault(); e.stopPropagation(); sheet.classList.remove("dragging"); takeFile(e.dataTransfer.files[0]); });
   drawList();
+  const first = start && GROUPS.flatMap(g => g.prompts).find(p => p.id === start);
+  if (first) drawOne(first);
 }

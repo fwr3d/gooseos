@@ -39,6 +39,7 @@ export function unitsPrompt({ course, text, exams = [] }) {
     "- One unit per line, 2 to 5 words each, named the way the class names it. No numbers or bullets.",
     "- Each exam gets the units taught since the exam before it. If a final covers everything, list the main units of the whole course, 10 at most.",
     '- After a unit that is big or hard, add " (heavy)". After a small or easy one, add " (light)".',
+    "- If an exam covers several chapters or modules, put a line like \"# Chapter name\" before each chapter's units.",
     "- If you can't tell what an exam covers, give your best guess from the schedule.",
     "",
     "The syllabus:",

@@ -83,38 +83,54 @@ export function placeSteps(steps, from, due, blocked = DEFAULT_BLOCKED) {
    ("Functions", "Rate of change"), every unit is its own study step ("Review Functions"). With more units than
    evenings, units share an evening, back to back. Without units, 1 to 3 open sessions.
    A unit can be light (one 30 min step) or heavy (two steps on different days, part 1 and 2).
-   Simple plans (opts.simple, or on their own with more than SIMPLE_OVER units) put the units into a few
-   bigger review sessions instead ("Review Functions through Limits"), each listing what it covers:
-   { kind: "study", units: [unit lines, like "Derivatives (heavy)"] }.
+   Big exams (opts.group, or on their own with more than SIMPLE_OVER units) put the units into bigger steps instead,
+   each listing what it covers: { kind: "study", units: [unit lines, like "Derivatives (heavy)"] }.
+     group "sessions": a few review sessions of about two hours, cut where a chapter ends when it can
+     group "chapters": one step per chapter (a long chapter gets two or more nights)
+     group "lessons":  one step per unit, as above
+   Units can sit under chapter headings in the units box: a line like "# Trigonometry" starts a chapter.
+   Steps are named after their chapters ("Trigonometry, part 1"), or "Lessons 1–11" without chapters.
    (Older saved plans may still have the longer kinds: gather, first, quiz, practice,
    mistakes, cheat, night, again. Those keep working.) */
 const at8 = (day, h = STEP_HOUR) => { const t = new Date(day); t.setHours(h, 0, 0, 0); return +t; };
 export const UNIT_MIN = 60;
 /** More units than this and an exam plan is simple, unless you pick otherwise. */
 export const SIMPLE_OVER = 5;
-const unitMin = u => u.size === "light" ? 30 : u.size === "heavy" ? 2 * UNIT_MIN : UNIT_MIN;
-/** "Review Functions", "Review Functions and Limits", "Review Functions through Derivatives" */
-const sessionTitle = names => names.length === 1 ? `Review ${names[0]}` : names.length === 2 ? `Review ${names[0]} and ${names[1]}` : `Review ${names[0]} through ${names[names.length - 1]}`;
 // How big a unit is, written after it in the units box: "Derivatives (heavy)".
 // Light is one short step, normal one hour, heavy two one-hour steps on different days.
 export const SIZES = ["light", "normal", "heavy"];
 const SIZE_RE = /\s*[([]\s*(light|small|easy|normal|medium|heavy|big|hard)\s*[)\]]\s*$/i;
 const sizeWord = w => /light|small|easy/i.test(w) ? "light" : /heavy|big|hard/i.test(w) ? "heavy" : "normal";
-/** Units from typed text: one per line (or comma separated), no repeats. [{ title, size }] */
+/** A chapter heading in the units box: "# Trigonometry" (or "## Trigonometry:"). */
+const HEADING = /^\s*#+\s*(.+?)\s*:?\s*$/;
+/** Units from typed text: one per line (or comma separated), no repeats. [{ title, size, chapter? }] */
 export function unitList(text) {
   const seen = new Set(), out = [];
-  for (const raw of String(text || "").split(/[,\n]/)) {
-    let t = raw.trim().replace(/^[-•*\d.)\s]+/, "").trim(), size = "normal";
-    const m = t.match(SIZE_RE);
-    if (m) { size = sizeWord(m[1]); t = t.slice(0, m.index).trim(); }
-    if (!t || seen.has(t.toLowerCase())) continue;
-    seen.add(t.toLowerCase()); out.push({ title: t, size });
+  let chapter = "";
+  for (const line of String(text || "").split("\n")) {
+    const h = line.match(HEADING);
+    if (h) { chapter = h[1].trim(); continue; }
+    for (const raw of line.split(",")) {
+      let t = raw.trim().replace(/^[-•*\d.)\s]+/, "").trim(), size = "normal";
+      const m = t.match(SIZE_RE);
+      if (m) { size = sizeWord(m[1]); t = t.slice(0, m.index).trim(); }
+      if (!t || seen.has(t.toLowerCase())) continue;
+      seen.add(t.toLowerCase()); out.push({ title: t, size, ...(chapter ? { chapter } : {}) });
+    }
   }
   return out;
 }
+/** Back to units box text, with the chapter headings. */
+export function unitText(units) {
+  const out = []; let ch = "";
+  for (const u of units) { if ((u.chapter || "") !== ch) { ch = u.chapter || ""; if (ch) out.push(`# ${ch}`); } out.push(unitLine(u)); }
+  return out.join("\n");
+}
+/** Ways to put a big exam's units on the plan. */
+export const GROUPS = { sessions: "Review sessions", chapters: "One per chapter", lessons: "One per lesson" };
 export const unitsFrom = text => unitList(text).map(u => u.title);
 /** The unit names in a list of unit lines ("Derivatives (heavy)" → "Derivatives"). */
-export const unitNames = lines => (lines || []).map(l => (unitList(l)[0] || { title: String(l) }).title);
+export const unitNames = lines => (lines || []).filter(l => !/^\s*#/.test(l)).map(l => (unitList(l)[0] || { title: String(l) }).title);
 /** One line of the units box, with its size if it isn't normal. */
 export const unitLine = u => u.size && u.size !== "normal" ? `${u.title} (${u.size})` : u.title;
 /** Set the size of one unit in the units box text, keeping the other lines as typed. */
@@ -125,19 +141,22 @@ export function setUnitSize(text, title, size) {
   }).join("\n");
 }
 
-/** Exam steps with dates. opts: { topics: [] (the units: names, or { title, size }), simple } */
-export function examPlan(from, due, blocked = DEFAULT_BLOCKED, { topics = [], simple } = {}) {
+/** How a plan with these units is grouped when you haven't picked: one step each, or sessions past SIMPLE_OVER. */
+export const groupFor = (n, { group, simple } = {}) => group || (simple === true ? "sessions" : simple === false ? "lessons" : n > SIMPLE_OVER ? "sessions" : "lessons");
+/** Exam steps with dates. opts: { topics: [] (the units: names, or { title, size, chapter }), group, simple (older: true = sessions) } */
+export function examPlan(from, due, blocked = DEFAULT_BLOCKED, { topics = [], simple, group } = {}) {
   // a heavy unit is two sessions: learn it, then come back to it another day
   const seen = new Set(), ts = [];
   for (const t of topics) {
-    const u = typeof t === "string" ? { title: t.trim(), size: "normal" } : { title: String(t.title || "").trim(), size: t.size || "normal" };
+    const u = typeof t === "string" ? { title: t.trim(), size: "normal" } : { title: String(t.title || "").trim(), size: t.size || "normal", ...(t.chapter ? { chapter: t.chapter } : {}) };
     if (!u.title || seen.has(u.title.toLowerCase())) continue;
     seen.add(u.title.toLowerCase());
     if (u.size === "heavy") ts.push({ ...u, part: 1 }, { ...u, part: 2 });
     else ts.push(u);
   }
   const units = ts.filter(u => u.part !== 2).map(({ part, ...u }) => u);
-  if ((simple ?? units.length > SIMPLE_OVER) && units.length > 1) return simplePlan(from, due, blocked, units);
+  const how = groupFor(units.length, { group, simple });
+  if (how !== "lessons" && units.length > 1) return simplePlan(from, due, blocked, units, how);
   // part 2 of a heavy unit goes after every first pass, so the two land on different days
   ts.sort((a, b) => (a.part === 2) - (b.part === 2));
   const nightBefore = startOfDay(due - 864e5);
@@ -166,29 +185,69 @@ export function examPlan(from, due, blocked = DEFAULT_BLOCKED, { topics = [], si
   return chainDays(out, from, due);
 }
 
-/** A simple exam plan: the units, in the order they were taught, split into a few review sessions, then the final review. */
-function simplePlan(from, due, blocked, units) {
+// reviewing a lesson you've already been taught, in a bigger step: about 15 minutes (10 light, 30 heavy)
+const revMin = u => u.size === "light" ? 10 : u.size === "heavy" ? 30 : 15;
+const minsOf = run => run.reduce((t, u) => t + revMin(u), 0);
+/** Split units, in order, into k runs of about the same time. Prefers to end a run where a chapter ends. */
+function cutRuns(units, k) {
+  const runs = [];
+  let i = 0;
+  for (let j = 0; j < k; j++) {
+    const runsLeft = k - j, goal = minsOf(units.slice(i)) / runsLeft;
+    const run = [units[i++]];
+    let mins = revMin(run[0]);
+    // leave at least one unit for every run still to come
+    while (units.length - i > runsLeft - 1) {
+      const u = units[i], prev = units[i - 1], newCh = !!u.chapter && u.chapter !== prev.chapter;
+      if (j === k - 1) { mins += revMin(u); run.push(units[i++]); continue; }
+      if (newCh && mins >= goal * 0.7) break;                           // a chapter ends here and this run is big enough
+      const chLeft = u.chapter && !newCh ? minsOf(units.slice(i).filter((x, n, a) => a.slice(0, n + 1).every(y => y.chapter === u.chapter))) : Infinity;
+      if (mins + revMin(u) / 2 <= goal || chLeft <= goal * 0.4) { mins += revMin(u); run.push(units[i++]); continue; }
+      break;
+    }
+    runs.push(run);
+  }
+  return runs;
+}
+/** One run per chapter; a chapter of more than about 2.5 hours gets split over two or more nights. */
+function chapterRuns(units) {
+  const out = [];
+  for (const u of units) { const last = out[out.length - 1]; if (last && (last[0].chapter || "") === (u.chapter || "")) last.push(u); else out.push([u]); }
+  return out.flatMap(run => { const parts = Math.ceil(minsOf(run) / 180); return parts > 1 ? cutRuns(run, Math.min(parts, run.length)) : [run]; });
+}
+/** The name of a run: its chapter(s), or "Lessons 4–9" when there are no chapters. */
+function runTitle(run, units, start, partOf) {
+  const chs = [...new Set(run.map(u => u.chapter).filter(Boolean))];
+  if (!chs.length || run.some(u => !u.chapter)) return run.length === 1 ? `Review ${run[0].title}` : `Lessons ${start + 1}–${start + run.length}`;
+  if (chs.length === 1) {
+    const whole = units.filter(u => u.chapter === chs[0]).length;
+    if (whole === run.length) return chs[0];
+    partOf[chs[0]] = (partOf[chs[0]] || 0) + 1;
+    return `${chs[0]}, part ${partOf[chs[0]]}`;
+  }
+  return chs.length === 2 ? `${chs[0]}, ${chs[1]}` : `${chs[0]} to ${chs[chs.length - 1]}`;
+}
+/** A big exam's plan: the units, in the order they were taught, in a few bigger steps, then the final review. */
+function simplePlan(from, due, blocked, units, how = "sessions") {
   const nightBefore = startOfDay(due - 864e5);
   const before = b => availableDays(from, due, b).filter(d => +d < +nightBefore);
   let days = before(blocked);
   if (days.length < 3) { const all = before([]); if (all.length > days.length) days = all; }
   if (!days.length) days = [startOfDay(from)];
-  const n = days.length, total = units.reduce((t, u) => t + unitMin(u), 0);
-  // a session is about two hours of material at most; never more sessions than units or open days, and at most 4
-  const k = Math.max(1, Math.min(units.length, n, 4, Math.max(n >= 6 ? 2 : 1, Math.ceil(total / 120))));
-  const at = i => k === 1 ? Math.floor((n - 1) / 2) : Math.round(i * (n - 1) / (k - 1));
-  const out = [];
-  let i = 0;
-  for (let j = 0; j < k; j++) {
-    const runsLeft = k - j, goal = units.slice(i).reduce((t, u) => t + unitMin(u), 0) / runsLeft;
-    const run = [units[i++]];
-    let mins = unitMin(run[0]);
-    // keep adding units while it stays near an even share, leaving at least one unit per session still to come
-    while (units.length - i > runsLeft - 1 && (j === k - 1 || mins + unitMin(units[i]) / 2 <= goal)) { mins += unitMin(units[i]); run.push(units[i++]); }
-    const est = Math.min(150, Math.max(45, Math.round(mins * 0.75 / 15) * 15));
-    out.push({ title: k === 1 ? "Full review" : sessionTitle(run.map(u => u.title)), estMin: est, kind: "study", units: run.map(unitLine),
+  const n = days.length, total = minsOf(units);
+  // one per chapter (chapters can share an evening, back to back); otherwise sessions of about 2.5 hours,
+  // never more sessions than units or open days, and at most 4
+  const runs = how === "chapters" && units.some(u => u.chapter) ? chapterRuns(units)
+    : cutRuns(units, Math.max(1, Math.min(units.length, n, 4, Math.max(n >= 6 ? 2 : 1, Math.ceil(total / 150)))));
+  const k = runs.length, at = i => k === 1 ? Math.floor((n - 1) / 2) : Math.round(i * (n - 1) / (k - 1));
+  const out = [], partOf = {};
+  let start = 0;
+  runs.forEach((run, j) => {
+    const est = Math.min(180, Math.max(30, Math.round(minsOf(run) / 15) * 15));
+    out.push({ title: k === 1 && run.length > 1 ? "Full review" : runTitle(run, units, start, partOf), estMin: est, kind: "study", units: run.map(unitLine),
       date: stepTime(days[Math.max(0, Math.min(n - 1, at(j)))], due, from) });
-  }
+    start += run.length;
+  });
   const t = at8(nightBefore);
   out.push({ title: "Final review", estMin: 45, kind: "review", date: t > from ? Math.min(t, due - 3600e3) : Math.min(from + 30 * 60e3, due) });
   return chainDays(out, from, due);

@@ -332,9 +332,10 @@ function wireUnits(text, course, exams) {
     if (!got.exams.length) { err.textContent = "No exams in that. Paste Claude's whole answer, from GOOSEOS UNITS down."; return; }
     if (!got.course) { err.textContent = "Which class is this? Add a line like “course: CS 18000” at the top."; return; }
     await saveUnits(got);
-    const n = got.exams.reduce((k, e) => k + e.units.length, 0);
+    const real = e => e.units.filter(u => !/^s*#/.test(u)).length;   // chapter headings aren't units
+    const n = got.exams.reduce((k, e) => k + real(e), 0);
     $("#sy-units").innerHTML = `<b>Units saved</b><span class="ap-hint">${n} unit${n === 1 ? "" : "s"} across ${got.exams.length} exam${got.exams.length === 1 ? "" : "s"} for ${esc(got.course)}:
-      ${got.exams.map(e => `${esc(e.title)} (${esc(e.units.length)})`).join(", ")}. Exam plans in Milestones use them now, unless you've already started one or changed its units.</span>
+      ${got.exams.map(e => `${esc(e.title)} (${esc(real(e))})`).join(", ")}. Exam plans in Milestones use them now, unless you've already started one or changed its units.</span>
       <div class="sy-done-acts"><a class="ak-ghost" href="#milestones">Open Milestones</a></div>`;
     ctx0.toast("Exam units saved");
   };
