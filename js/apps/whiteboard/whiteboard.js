@@ -1256,7 +1256,7 @@ async function mount(el, ctx) {
     if (e.target.closest("[data-newpage]")) { commitText(); switchTo(await newPage(board.course)); ctx0.toast(`New page: ${board.name}`); }
   });
   $("#wb-pages").addEventListener("input", e => { if (e.target.id === "wb-psearch") { pageQuery = e.target.value; drawPages(); } });
-  notes = notesPanel({ host: root, panel: $("#wb-np"), button: $("#wb-notes"), key: "wb-np-h", course: () => board && board.course,
+  notes = notesPanel({ host: root, panel: $("#wb-np"), button: $("#wb-notes"), key: "wb-np-h", area: () => stage, course: () => board && board.course,
     get: () => board, set: async patch => { Object.assign(board, patch); if (!board.ref) delete board.ref; await ctx0.store.put(APP, board.id, dataOf(board)); } });
   $("#wb-notes").onclick = () => notes.toggle();
   $("#wb-zin").onclick = () => zoomAt(W / 2, H / 2, 1.25);

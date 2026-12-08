@@ -268,3 +268,17 @@
   .wb.ak .wb-pnav:not([hidden])~.wb-zoom{right:160px}
 }
 @container wbstage (max-width:560px){.wb.ak .wb-zoom{display:none}}
+
+/* the notes panel's window modes (see notes-panel.js): left, half, float, max */
+@media (min-width:900px){
+  .wb.ak.np-w-half{--wb-npw:calc(50% - 60px)}
+  .wb.ak.np-w-left .wb-split>.np{right:auto}
+  .wb.ak.np-w-float .wb-split>.np{right:auto;bottom:auto}
+  .wb.ak.np-w-max .wb-split>.np{right:14px;top:14px;bottom:14px;width:auto}
+  /* left or floating: zoom and the page arrows go back to the top right corner of the board */
+  .np-open.wb.ak:is(.np-w-left,.np-w-float) .wb-pnav{right:16px}
+  .np-open.wb.ak:is(.np-w-left,.np-w-float) .wb-zoom{right:16px}
+  .np-open.wb.ak:is(.np-w-left,.np-w-float) .wb-pnav:not([hidden])~.wb-zoom{right:160px}
+  .np-open.wb.ak.np-w-left .wb-hint{left:calc(50% + (var(--wb-npw) + 28px) / 2)}
+  .np-open.wb.ak.np-w-float .wb-hint{left:50%;width:90%}
+}

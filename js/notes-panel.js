@@ -3,6 +3,8 @@
 // bottom you can drag taller or shorter. An open doc reads like paper: a doc with two
 // or more headings gets a Contents bar that jumps to any part, and practice questions
 // show as a test with each answer covered until you tap it (marks save to the doc).
+// In the Whiteboard on a wide screen it can also dock left or right, take half, float,
+// shrink to its header or fill the board (see "window" below).
 //
 // Each board or PDF keeps its own state, passed in through get()/set():
 //   { doc: the doc id it was showing, ref: true while the panel is open }
@@ -67,7 +69,7 @@ export async function loadNotes() {
  *   that class's milestones, with a button to see every class.
  */
 const sameCourse = (a, b) => String(a || "").toUpperCase().replace(/\s+/g, "") === String(b || "").toUpperCase().replace(/\s+/g, "");
-export function notesPanel({ host, panel, button, get, set, key, course }) {
+export function notesPanel({ host, panel, button, get, set, key, course, area }) {
   loadCss();
   let notes = null, list = false, all = false, lastFor = null;
   // the open doc: its id, which answers you've uncovered, whether all answers show, its parts
@@ -124,6 +126,7 @@ export function notesPanel({ host, panel, button, get, set, key, course }) {
     const bar = panel.querySelector(".np-cbar"); if (!bar || !parts.length) return;
     const k = here();
     if (bar.dataset.k === String(k)) return; bar.dataset.k = k;
+    if (isMax()) drawToc(true);
     bar.innerHTML = `${svg("list")}<span class="np-cl">Contents</span><b>${esc(partName(parts[k].h))}</b><span class="np-cn">${k + 1}/${parts.length}</span>${svg("chevronDown")}`;
   }
   function drawToc(open) {
@@ -137,7 +140,7 @@ export function notesPanel({ host, panel, button, get, set, key, course }) {
   }
   function jump(id) {
     const b = panel.querySelector(".np-b"), h = panel.querySelector("#" + CSS.escape(id)); if (!b || !h) return;
-    drawToc(false);
+    if (!isMax()) drawToc(false);
     b.scrollTo({ top: b.scrollTop + h.getBoundingClientRect().top - b.getBoundingClientRect().top - 10, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     h.setAttribute("tabindex", "-1"); h.focus({ preventScroll: true });
   }
@@ -148,6 +151,103 @@ export function notesPanel({ host, panel, button, get, set, key, course }) {
   });
   try { const h = localStorage.getItem(key); if (h) host.style.setProperty("--np-h", h); } catch (_) { /* ignore */ }
 
+  /* ---------- window: on a wide screen (when the host passes area()), the panel can dock left or
+     right, take half, float anywhere, shrink to its header or fill the board. Saved per app in
+     localStorage under key + "-win": { mode: "right" | "left" | "half" | "float" | "max",
+     min: true while shrunk, prev: the mode to go back to from max, x, y, w, h: the float box } ---------- */
+  const WKEY = key + "-win", MODES = ["left", "half", "float", "max"];
+  let win = { mode: "right" };
+  try { win = { mode: "right", ...JSON.parse(localStorage.getItem(WKEY) || "{}") }; } catch (_) { /* ignore */ }
+  const saveWin = () => { try { localStorage.setItem(WKEY, JSON.stringify(win)); } catch (_) { /* ignore */ } };
+  const wide = () => !!area && !matchMedia(PHONE).matches;
+  const isMax = () => wide() && win.mode === "max";
+  function winButtons() {
+    if (!area) return "";
+    const b = (w, icon, label, on) => `<button class="icon-btn np-wb" data-win="${w}" aria-label="${label}" title="${label}"${on === undefined ? "" : ` aria-pressed="${on}"`}>${svg(icon)}</button>`;
+    return `<span class="np-wc" role="group" aria-label="Panel size">${b("min", win.min ? "chevronDown" : "minus", win.min ? "Open it back up (Ctrl+.)" : "Minimize (Ctrl+.)")}${win.mode === "float" ? b("dock", "panelRight", "Dock to the side") : b("float", "popOut", "Float it: drag the top bar to move it")}${win.mode === "max" ? b("restore", "minimize2", "Back to the side", true) : b("max", "maximize2", "Maximize")}</span>`;
+  }
+  /** The float box, kept inside the board. */
+  function fit(a) {
+    const W = a.clientWidth, H = a.clientHeight;
+    win.w = Math.round(Math.min(Math.max(win.w || 420, 300), W - 20));
+    win.h = Math.round(Math.min(Math.max(win.h || 560, 220), H - 20));
+    win.x = Math.round(Math.min(Math.max(win.x ?? W - win.w - 42, 0), W - win.w));
+    win.y = Math.round(Math.min(Math.max(win.y ?? 14, 0), H - 48));
+  }
+  function applyWin() {
+    if (!area) return;
+    const a = area(), on = wide() && !!a, m = on ? win.mode : "right";
+    for (const k of MODES) host.classList.toggle("np-w-" + k, m === k);
+    panel.classList.toggle("np-max", m === "max");
+    panel.classList.toggle("np-float", m === "float");
+    panel.classList.toggle("np-min", on && !!win.min && m !== "max");
+    const st = panel.style;
+    st.left = st.top = st.width = st.height = st.right = "";
+    if (!on) return;
+    const off = a.offsetLeft;
+    if (m === "float") { fit(a); st.left = off + win.x + "px"; st.top = win.y + "px"; st.width = win.w + "px"; if (!win.min) st.height = win.h + "px"; }
+    else if (m === "left") st.left = off + 42 + "px";
+    else if (m === "max") st.left = off + 14 + "px";
+  }
+  function setWin(patch) { Object.assign(win, patch); saveWin(); paint(); }
+  addEventListener("resize", () => { if (panel.isConnected && !panel.hidden) applyWin(); });
+  addEventListener("keydown", e => {
+    if (!(e.ctrlKey || e.metaKey) || e.key !== "." || !panel.isConnected || panel.hidden || !wide() || isMax()) return;
+    e.preventDefault(); setWin({ min: !win.min });
+  });
+  panel.addEventListener("click", e => {
+    const w = e.target.closest("[data-win]"); if (!w) return;
+    e.stopPropagation();
+    const a = area && area();
+    if (w.dataset.win === "min") setWin({ min: !win.min });
+    if (w.dataset.win === "float") { const r = panel.getBoundingClientRect(), ar = a.getBoundingClientRect(); setWin({ mode: "float", min: false, w: 420, h: Math.min(560, a.clientHeight - 40), x: r.right - ar.left - 420 - 30, y: r.top - ar.top + 24 }); }
+    if (w.dataset.win === "dock") setWin({ mode: "right" });
+    if (w.dataset.win === "max") setWin({ mode: "max", prev: win.mode, min: false });
+    if (w.dataset.win === "restore") setWin({ mode: win.prev && win.prev !== "max" ? win.prev : "right" });
+  }, true);
+
+  // drag the header to move it; drop on a box to dock it there. Drag the corner to resize a float.
+  panel.addEventListener("pointerdown", e => {
+    if (!wide() || e.button !== 0) return;
+    const a = area(); if (!a) return;
+    if (e.target.closest(".np-rz") && win.mode === "float") { resize(e, a); return; }
+    if (!e.target.closest(".np-h") || e.target.closest("button,a,input") || isMax()) return;
+    const ar = a.getBoundingClientRect(), r = panel.getBoundingClientRect();
+    const fw = win.mode === "float" ? r.width : Math.min(420, r.width), fh = win.mode === "float" ? (win.h || r.height) : Math.min(560, r.height);
+    const gx = Math.min(e.clientX - r.left, fw - 60), gy = e.clientY - r.top;
+    let moved = false, zones = null, zone = null;
+    const move = ev => {
+      if (!moved) {
+        if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 6) return;
+        moved = true; panel.classList.add("np-dragging");
+        zones = document.createElement("div"); zones.className = "np-zones";
+        zones.style.left = a.offsetLeft + "px"; zones.style.width = a.clientWidth + "px";
+        zones.innerHTML = `<div data-z="left"><span>Dock left</span></div><div data-z="half"><span>Half and half</span></div><div data-z="right"><span>Dock right</span></div>`;
+        panel.parentElement.appendChild(zones);
+        win.mode = "float"; win.w = fw; win.h = fh;
+      }
+      win.x = ev.clientX - ar.left - gx; win.y = ev.clientY - ar.top - gy;
+      zone = null;
+      for (const z of zones.children) { const b = z.getBoundingClientRect(); const hit = ev.clientX >= b.left && ev.clientX <= b.right && ev.clientY >= b.top && ev.clientY <= b.bottom; z.classList.toggle("on", hit); if (hit) zone = z.dataset.z; }
+      applyWin();
+    };
+    const up = () => {
+      removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up);
+      if (!moved) return;
+      panel.classList.remove("np-dragging"); zones.remove();
+      setWin(zone ? { mode: zone } : { mode: "float" });
+    };
+    addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
+    e.preventDefault();
+  });
+  function resize(e, a) {
+    const w0 = win.w, h0 = win.h;
+    const move = ev => { win.w = w0 + ev.clientX - e.clientX; win.h = h0 + ev.clientY - e.clientY; win.min = false; applyWin(); };
+    const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); fit(a); saveWin(); };
+    addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
+    e.preventDefault();
+  }
+
   async function paint() {
     const st = get() || {}, open = !!st.ref;
     if (st !== lastFor) { lastFor = st; all = false; }   // another board or PDF: back to its own class
@@ -156,8 +256,10 @@ export function notesPanel({ host, panel, button, get, set, key, course }) {
     if (!open) return;
     if (!notes) notes = await loadNotes();
     const doc = !list && st.doc && notes.docs.find(d => d.id === st.doc);
-    const close = `<button class="icon-btn" data-np="close" aria-label="Close notes" title="Close">${svg("x")}</button>`;
-    const grab = `<div class="np-grab" data-np="grab" aria-hidden="true"></div>`;
+    const close = winButtons() + `<button class="icon-btn" data-np="close" aria-label="Close notes" title="Close">${svg("x")}</button>`;
+    const grab = `<div class="np-grab" data-np="grab" aria-hidden="true"></div>`, grip = area ? `<span class="np-grip" aria-hidden="true"></span>` : "";
+    const rz = area ? `<span class="np-rz" aria-hidden="true" title="Drag to resize"></span>` : "";
+    applyWin();
     panel.classList.toggle("np-paper", !!doc);
     if (doc) {
       const sub = [doc.kind === "file" ? "File" : KINDS[doc.kind] || "Note", doc.ms.title, doc.step].filter(Boolean).join(" · ");
@@ -166,12 +268,12 @@ export function notesPanel({ host, panel, button, get, set, key, course }) {
       const old = panel.querySelector(".np-b"), keep = shownDoc === doc.id && old ? old.scrollTop : 0;
       if (shownDoc !== doc.id) { shownDoc = doc.id; revealed = new Set(); showAll = false; }
       const qs = doc.kind === "questions" ? parseQuestions(doc.body) : [];
-      panel.innerHTML = `${grab}<div class="np-h"><button class="icon-btn" data-np="list" aria-label="All notes" title="All notes">${svg("chevronLeft")}</button>
+      panel.innerHTML = `${grab}<div class="np-h">${grip}<button class="icon-btn" data-np="list" aria-label="All notes" title="All notes">${svg("chevronLeft")}</button>
         <div class="np-t"><b>${esc(doc.title)}</b><span>${esc(sub)}</span></div>${close}</div>
         <button class="np-cbar" data-np="toc" aria-expanded="false" hidden></button>
         <div class="np-bw"><nav class="np-toc" aria-label="Contents" hidden></nav>
         <div class="np-b"><article class="fv-doc ws-md np-doc">${isFile ? `<p class="np-dim">Loading…</p>` : qs.length ? exam(doc, qs) : renderMd(doc.body || "") || `<p class="np-dim">Nothing written yet.</p>`}</article></div></div>
-        ${qs.length ? examFoot(doc, qs) : ""}`;
+        ${qs.length ? examFoot(doc, qs) : ""}${rz}`;
       const art = panel.querySelector(".np-doc");
       if (isFile) {
         const want = doc.id;
@@ -184,6 +286,7 @@ export function notesPanel({ host, panel, button, get, set, key, course }) {
         art.innerHTML = html;
       }
       if (!qs.length) buildContents(art);
+      if (isMax() && parts.length) drawToc(true);
       panel.querySelector(".np-b").scrollTop = keep;
       return;
     }
@@ -214,12 +317,12 @@ export function notesPanel({ host, panel, button, get, set, key, course }) {
       } catch (e) { /* no schedule notes */ }
     }
     const swap = !cls ? "" : only ? (others ? `<button class="np-all" data-np="all">Show every class</button>` : "") : `<button class="np-all" data-np="mine">Only ${esc(cls)}</button>`;
-    panel.innerHTML = `${grab}<div class="np-h"><div class="np-t"><b>${only ? `${esc(cls)} notes` : "Notes"}</b><span>${only ? "Study materials for this board's class" : "Study guides, questions and notes from your milestones"}</span></div>${close}</div>
+    panel.innerHTML = `${grab}<div class="np-h">${grip}<div class="np-t"><b>${only ? `${esc(cls)} notes` : "Notes"}</b><span>${only ? "Study materials for this board's class" : "Study guides, questions and notes from your milestones"}</span></div>${close}</div>
       <div class="np-b">${order.length ? order.map(mid => {
         const m = notes.ms.get(mid), l = groups.get(mid).sort(byOrder);
         const steps = m.steps || [], ring = steps.length ? steps.filter(s => s.done).length / steps.length : null;
         return `<div class="np-g"><h5><span class="np-gic">${appIcon("milestones", { ring })}</span><span class="np-gt">${esc(m.title)}</span><small>${esc([only ? "" : m.course, m.due ? shortDate(m.due) : ""].filter(Boolean).join(" · "))}</small></h5>${l.map(row).join("")}</div>`;
-      }).join("") : `<p class="np-empty">${empty}</p>`}${quick}${swap}</div>`;
+      }).join("") : `<p class="np-empty">${empty}</p>`}${quick}${swap}</div>${rz}`;
   }
   async function toggle() { await set({ ref: !(get() || {}).ref }); paint(); }
   panel.addEventListener("click", async e => {
