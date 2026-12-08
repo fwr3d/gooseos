@@ -9,6 +9,7 @@
 //   list: a list id from js/lists.js (school, frat, personal, money, or yours).
 //   Without one, it's School when there's a course and Personal when there isn't.
 // Settings live in app "deadlines-config", item "brightspace": { url, lastSync }.
+//   doneAt: when you checked it off (ms). skipped: true when you let one of a weekly series go (series.js).
 // Brightspace deadlines you delete leave a note in app "deadlines-gone" ({ at }, same id),
 // so the next sync doesn't bring them back.
 import * as store from "../../store.js";
@@ -18,6 +19,7 @@ import { kit, appBar, popMenu, label } from "../kit.js";
 import { appIcon } from "../../icons.js";
 import { parseCapture, dueLabel, toLocalInput } from "./parse.js";
 import { parseICS, eventsToDeadlines, idFor, isAvailableOnly } from "./ics.js";
+import { findSeries, tucked as foldIds, streak, stateOf } from "./series.js";
 
 const APP = "deadlines";
 const CFG = "deadlines-config";
@@ -95,7 +97,7 @@ async function afterUndone(id) {
 /** Undo a done: not done again, and its Grades entry and Wallet payment go too. */
 export async function undoDone(id) {
   const d = await store.get(APP, id);
-  if (d && d.done) await store.put(APP, id, { ...d, done: false });
+  if (d && d.done) { const { doneAt, skipped, ...rest } = d; await store.put(APP, id, { ...rest, done: false }); }
   await afterUndone(id);
 }
 
@@ -103,7 +105,7 @@ export async function undoDone(id) {
 export async function complete(key) {
   const id = String(key).replace(new RegExp(`^${APP}:`), "");
   const d = await store.get(APP, id);
-  if (d && !d.done) { await store.put(APP, id, { ...d, done: true }); await afterDone({ id, ...d }); }
+  if (d && !d.done) { await store.put(APP, id, { ...d, done: true, doneAt: Date.now() }); await afterDone({ id, ...d }); }
 }
 /** Add a deadline from quick-capture text. Returns the saved item, or null if empty. */
 export async function addFromText(text) {
@@ -224,6 +226,7 @@ let listFilter = "all";   // a list id, or "all"
 let filter = "all";       // a course, inside the School list
 let showAllDone = false;
 let showDone = false;
+let showRepeats = false;  // list every upcoming one of a weekly series, not just the next
 let lastUndo = null;
 
 function groups(list, now = new Date()) {
@@ -272,7 +275,10 @@ async function renderNow() {
   const courses = listFilter === "school" ? [...new Set(inList.filter(d => !d.done && d.course).map(d => d.course))].sort() : [];
   if (filter !== "all" && !courses.includes(filter)) filter = "all";
   const shown = filter === "all" ? inList : inList.filter(d => d.course === filter);
-  const g = groups(shown);
+  // weekly ones: the list keeps the next of each series; the rest wait in the "Every week" card
+  const series = findSeries(shown.filter(d => !isExam(d)));
+  const fold = showRepeats ? new Set() : foldIds(series);
+  const g = groups(shown.filter(d => !fold.has(d.id)));
   const openIn = id => items.filter(d => !d.done && lists.listOf(d, allLists) === id).length;
 
   const openAll = items.filter(d => !d.done), lateAll = openAll.filter(d => d.due && d.due < Date.now()).length;
@@ -298,6 +304,7 @@ async function renderNow() {
     html = ln && listFilter !== "school" ? `<div class="dl-empty"><b>Nothing in ${esc(ln.name)}</b>Add one above, like “${esc(ln.name.toLowerCase())} ${ln.id === "money" ? "pay rent" : ln.id === "frat" ? "chapter meeting" : "call mom"} sun 7pm”.</div>`
       : `<div class="dl-empty"><b>${shown.length ? "All caught up" : "Nothing here yet"}</b>${shown.length ? "No open deadlines. Nice." : "Type one above, like “cs proj 3 fri 11:59”, or connect Brightspace."}</div>`;
   }
+  if (series.length) html += seriesHtml(series, fold.size);
   if (g.done.length) {
     const doneList = showAllDone ? g.done : g.done.slice(0, 5);
     html += `<button class="dl-donebtn" id="dl-donebtn" aria-expanded="${showDone}">${svg("check")}Done · ${g.done.length}${svg("chevronDown", showDone ? "up" : "")}</button>`;
@@ -314,6 +321,27 @@ async function renderNow() {
   bsState = { url: !!cfg.url, tucked };
 }
 let bsState = { url: false, tucked: false };
+
+/* ---------- every week: one row per repeating deadline (series.js) ---------- */
+const SHORT = t => new Date(t).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }).replace(",", "");
+const STATE_TXT = { ok: "on time", late: "done late", skip: "skipped", missed: "missed", open: "coming up" };
+function seriesHtml(series, folded) {
+  const now = Date.now(), run = streak(series, now);
+  const row = s => {
+    const past = s.items.filter(d => d.due < now || d.done), future = s.items.filter(d => !d.done && d.due >= now);
+    const cells = [...past.slice(-12), ...future.slice(0, 3)];
+    return `<div class="dl-srow">
+      <div class="dl-sname"><b>${esc(s.name)}</b><span class="dl-meta">${s.course ? `<span class="dl-tag"><i style="background:${courseColor(s.course)}"></i>${esc(s.course)}</span>` : ""}<span>${esc(s.cadence)}</span></span>
+        <span class="dl-ssub">${s.total ? `${s.onTime} of ${s.total} on time` : "None due yet"}${s.left ? ` · ${s.left} to go` : ""}</span></div>
+      <div class="dl-strip" role="list">${cells.map(d => { const st = d === s.next ? "next" : stateOf(d, now);
+        return `<button class="dl-cell ${st}" role="listitem" data-item="${esc(d.id)}" title="${esc(d.title)} · ${esc(SHORT(d.due))} · ${STATE_TXT[st === "next" ? "open" : st]}" aria-label="${esc(d.title)}, ${esc(SHORT(d.due))}, ${STATE_TXT[st === "next" ? "open" : st]}"></button>`; }).join("")}</div>
+      <div class="dl-snext">${s.next ? `<em>Next</em><b>${esc(SHORT(s.next.due))}</b><button class="ak-ghost dl-sm" data-act="ser-skip" data-id="${esc(s.next.id)}" title="Let this one go: no reminders, and it counts as skipped">Skip</button>` : `<em>Done</em><b>All of them</b>`}</div>
+    </div>`;
+  };
+  return `<section class="dl-sec dl-ser"><h3>Every week<span class="n">${series.length}</span>${run >= 3 ? `<span class="dl-run">${run} on time in a row</span>` : ""}</h3>
+    <div class="dl-list">${series.map(row).join("")}</div>
+    ${folded || showRepeats ? `<button class="dl-more" data-act="ser-all">${showRepeats ? "Show only the next of each in the list" : `${folded} more coming up ${folded === 1 ? "is" : "are"} tucked in here. Show ${folded === 1 ? "it" : "them"} in the list`}</button>` : ""}</section>`;
+}
 
 /* ---------- side column: next up, this week, costs money, Brightspace ---------- */
 const agoText = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`; };
@@ -332,7 +360,7 @@ function paintSide(cfg) {
     const when = next.due < +t0 + 864e5 ? `${new Date(next.due).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} tonight` : dueLabel(next.due);
     parts.push(`<section class="ak-card dl-next" aria-label="Next up"><span class="ak-label">Next up</span>
       <span class="dl-next-top"><span class="dl-next-ic">${appIcon("deadlines", { ring })}</span><span class="dl-next-v"><b>${bigLeft(next.due - now)}</b><span>left · ${esc(when)}</span></span></span>
-      <button class="dl-next-t" data-open="${esc(next.id)}"><b>${esc(next.title)}</b><span>${esc([next.course, next.cents ? moneyText(next.cents) : ""].filter(Boolean).join(" · ") || "Open it to see details")}</span></button>
+      <button class="dl-next-t" data-item="${esc(next.id)}"><b>${esc(next.title)}</b><span>${esc([next.course, next.cents ? moneyText(next.cents) : ""].filter(Boolean).join(" · ") || "Open it to see details")}</span></button>
       <span class="dl-next-acts" id="dl-next-acts" data-id="${esc(next.id)}">${isCS(next) ? `<button class="ak-ghost dl-sm" data-go="code/deadline:${encodeURIComponent(next.id)}">${svg("code")}Open in Code</button>` : ""}</span></section>`);
   }
   const t0 = new Date(); t0.setHours(0, 0, 0, 0);
@@ -342,7 +370,7 @@ function paintSide(cfg) {
     <span class="dl-bars">${days.map((d, i) => `<span class="${i === 0 && d.n ? "now" : ""}" title="${d.n} due"><i style="height:${d.n ? 14 + Math.round(d.n / max * 52) : 6}px" class="${d.n ? "" : "none"}"></i><em>${esc(d.l)}</em></span>`).join("")}</span></section>`);
   const money = open.filter(d => d.cents > 0).sort((a, b) => (a.due || 9e15) - (b.due || 9e15)).slice(0, 5);
   if (money.length) parts.push(`<section class="ak-card dl-money" aria-label="Costs money">${label("Costs money", "held back in Wallet")}
-    ${money.map(d => `<button class="dl-mrow" data-open="${esc(d.id)}"><span>${esc(d.title)} ${d.due ? `<em>· ${esc(new Date(d.due).toLocaleDateString([], { weekday: "short" }))}</em>` : ""}</span><b>${esc(moneyText(d.cents))}</b></button>`).join("")}</section>`);
+    ${money.map(d => `<button class="dl-mrow" data-item="${esc(d.id)}"><span>${esc(d.title)} ${d.due ? `<em>· ${esc(new Date(d.due).toLocaleDateString([], { weekday: "short" }))}</em>` : ""}</span><b>${esc(moneyText(d.cents))}</b></button>`).join("")}</section>`);
   if (cfg.url) parts.push(`<section class="dl-bspill" aria-label="Brightspace">${svg("graduationCap")}<span><b>Brightspace</b> · ${cfg.lastSync ? `synced ${agoText(cfg.lastSync)}` : "not synced yet"}</span>
     <button class="ak-circle dl-sm" id="dl-sync" aria-label="Sync Brightspace" title="Sync Brightspace">${svg("refreshCw")}</button></section>`);
   else if (bsState.tucked) parts.push(`<section class="dl-bspill" aria-label="Brightspace">${svg("graduationCap")}<span><b>Brightspace</b> · not connected</span>
@@ -607,7 +635,7 @@ async function mount(el, ctx) {
   ]);
   $("#dl-side").addEventListener("click", e => {
     const go = e.target.closest("[data-go]"); if (go) { location.hash = go.dataset.go; return; }
-    const o = e.target.closest("[data-open]"); if (o) { const d = items.find(x => x.id === o.dataset.open); if (d) openEdit(d); }
+    const o = e.target.closest("[data-item]"); if (o) { const d = items.find(x => x.id === o.dataset.item); if (d) openEdit(d); }
   });
   $("#dl-filters").addEventListener("click", e => {
     if (e.target.closest('[data-act="lists"]')) return openLists();
@@ -622,12 +650,24 @@ async function mount(el, ctx) {
       ctx0.toast(`Marked ${old.length} as done.`, { label: "Undo", run: async () => { for (const { id, ...data } of old) await store.put(APP, id, { ...data, done: false }); document.querySelector(".toast").hidden = true; render(); } });
       render(); return;
     }
+    const ser = e.target.closest("[data-act^=\"ser-\"]");
+    if (ser && ser.dataset.act === "ser-all") { showRepeats = !showRepeats; render(); return; }
+    if (ser && ser.dataset.act === "ser-skip") {
+      const d = items.find(x => x.id === ser.dataset.id); if (!d) return;
+      const { id, ...data } = d;
+      await store.put(APP, id, { ...data, done: true, skipped: true, doneAt: Date.now() });
+      ctx0.toast(`Skipped ${d.title}`, { label: "Undo", run: async () => { await store.put(APP, id, data); document.querySelector(".toast").hidden = true; render(); } });
+      render(); return;
+    }
+    const cell = e.target.closest(".dl-cell[data-item]");
+    if (cell) { const d = items.find(x => x.id === cell.dataset.item); if (d) openEdit(d); return; }
     const row = e.target.closest(".dl-row"); if (!row) return;
     const d = items.find(x => x.id === row.dataset.id); if (!d) return;
     const act = e.target.closest("[data-act]")?.dataset.act;
     if (act === "toggle") {
       const { id, ...data } = d;
-      await store.put(APP, id, { ...data, done: !d.done });
+      const { doneAt, skipped, ...rest } = data;
+      await store.put(APP, id, d.done ? rest : { ...rest, done: true, doneAt: Date.now() });
       if (!d.done) {
         lastUndo = d;
         const r = await afterDone(d);

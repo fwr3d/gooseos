@@ -250,6 +250,8 @@ button.ms-card:hover{background:var(--accent-soft)}
 .ms-step .grow{flex:1;min-width:0;display:flex;flex-direction:column;gap:0}
 .ms-ttl{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
 .ms-when{font-size:12px;color:var(--muted)}
+.ms-covers{display:block;font-size:12px;color:var(--muted);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ms-step.done .ms-covers{opacity:.7}
 .ms-when.late{color:var(--tint-red-fg)}
 .ms-step .ms-rate{margin-top:4px}
 /* 16px icon you see, 32px area you tap */

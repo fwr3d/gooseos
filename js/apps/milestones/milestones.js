@@ -4,7 +4,8 @@
 // Saved through the shared store as items of app "milestones":
 //   { title, course, template, due (ms), deadlineKey?, blockedDays: [0-6], steps: [{ id, title, date (ms), estMin, done, kind?, topic?, part? (1 | 2, a heavy unit's two steps), rating? }], created, autoUnits? }
 //   Exams in Deadlines plan themselves (see "exams plan themselves"): id "m-dl-<deadline id>", autoUnits: the unit lines it was made with.
-//   Exam steps carry kind ("study" | "review"). Older plans may have "gather" | "first" | "quiz" | "practice" |
+//   Exam steps carry kind ("study" | "review"). A simple exam plan (simple: true, or more than 5 units when it isn't set)
+//   has a few bigger study steps that each cover several units: units: [unit lines, like "Derivatives (heavy)"] (see plan.js). Older plans may have "gather" | "first" | "quiz" | "practice" |
 //   "mistakes" | "cheat" | "night" | "again"; a finished "quiz" step there asks Got it / Shaky (rating "good" | "shaky").
 //   A Shaky study step adds one "again" step, { kind: "again", topic, ref: "step:<id>" }.
 //   Shaky practice questions share one "again" step per questions doc, { kind: "again", topic, ref: "qs:<doc id>", keys: [question keys] }.
@@ -17,7 +18,7 @@ import * as store from "../../store.js";
 import { svg } from "../../icons.js";
 import { dueLabel, toLocalInput } from "../deadlines/parse.js";
 import { knownCourses, courseColor } from "../deadlines/deadlines.js";
-import { TEMPLATES, DAY_NAMES, DEFAULT_BLOCKED, buildPlan, replan, shakyReviewDate, offBreaks, unitList, setUnitSize, SIZES } from "./plan.js";
+import { TEMPLATES, DAY_NAMES, DEFAULT_BLOCKED, buildPlan, replan, shakyReviewDate, offBreaks, unitList, setUnitSize, SIZES, unitNames } from "./plan.js";
 import { respace, balance, offDays } from "./spacing.js";
 import * as files from "../../files.js";
 import * as sync from "../../sync.js";
@@ -245,7 +246,8 @@ async function renderDetail(id) {
     return `<div class="ms-step ${s.done ? "done" : ""} ${ask ? "ask" : ""} ${isSel ? "sel" : ""}" data-sid="${s.id}">
       <button class="ms-chk" data-act="toggle" aria-label="${s.done ? "Mark not done" : "Mark done"}"><span class="ms-cb">${s.done ? svg("check") : ""}</span></button>
       <div class="grow"><span class="ms-ttl">${esc(s.title)}</span>${when}
-        ${ask ? `<span class="ms-rate"><span>How did ${esc(s.topic || "it")} go?</span><button class="pill-btn secondary" data-act="rate-good">Got it</button><button class="pill-btn secondary" data-act="rate-shaky">Shaky</button></span>` : ""}</div>
+        ${s.units && s.units.length > 1 && s.title !== "Full review" ? `<span class="ms-covers">${esc(unitNames(s.units).join(" · "))}</span>` : s.units && s.units.length > 1 ? `<span class="ms-covers">All ${s.units.length} units</span>` : ""}
+        ${ask ? `<span class="ms-rate"><span>How did ${s.units && s.units.length > 1 ? "these units" : esc(s.topic || "it")} go?</span><button class="pill-btn secondary" data-act="rate-good">Got it</button><button class="pill-btn secondary" data-act="rate-shaky">Shaky</button></span>` : ""}</div>
       ${rated}${pdf ? `<button class="ms-tag blue ms-markup" data-act="file" data-fid="${esc(pdf.id)}" title="Write on ${esc(pdf.name)}">${svg("filePen")}Mark up</button>` : hasAtt ? `<span class="ms-hasatt" title="Has notes or files">${svg("paperclip")}</span>` : ""}
       <span class="ms-tools">${tool("rename", "pencilLine", "Rename")}${tool("date", "calendar", "Change date")}${tool("est", "clock", "How long it takes")}${tool("rmstep", "trash2", "Remove step")}</span>
     </div>`;
@@ -280,6 +282,7 @@ async function renderDetail(id) {
               <button role="menuitem" data-act="add-open">${svg("plus")}Add a step</button>
               <button role="menuitem" data-act="replan" title="Spread the unfinished steps from today to the due date">${svg("refreshCw")}Re-plan from today</button>
               ${m.template === "exam" ? `<button role="menuitem" data-act="units">${svg("listChecks")}Split into units</button>` : ""}
+              ${simpleSwitch(m)}
               <button role="menuitem" data-act="edit">${svg("pencilLine")}Edit plan</button>
               <button role="menuitem" class="danger" data-act="del">${svg("trash2")}Delete</button>
             </span></span>
@@ -587,13 +590,13 @@ async function fillUnits(r, d) {
   const m = r.data, was = m.autoUnits || (m.noUnits ? [] : null);
   if (!was || m.steps.some(s => s.done)) return;
   // you split it yourself: the units on the steps aren't the ones it was made with anymore
-  const mine = unitsOfSteps(m.steps.filter(s => s.kind === "study" && s.topic));
+  const mine = unitsOfSteps(m.steps.filter(s => s.kind === "study" && (s.topic || s.units)));
   if (!sameLines(mine, was.map(l => unitLineOf(l)))) return;
   const units = await syllabusUnits(d.course, m.due || d.due);
   if (!units.length || sameLines(units.map(l => unitLineOf(l)), mine)) return;
   const { noUnits, ...rest } = m;
   await store.put(APP, r.id, { ...rest, autoUnits: units,
-    steps: buildPlan("exam", Date.now(), m.due, m.blockedDays || DEFAULT_BLOCKED, { topics: unitList(units.join("\n")) }) });
+    steps: buildPlan("exam", Date.now(), m.due, m.blockedDays || DEFAULT_BLOCKED, { topics: unitList(units.join("\n")), simple: m.simple }) });
 }
 /** A unit line as unitsOfSteps writes it ("Tuples (heavy)"), so typed and read-back lines compare. */
 const unitLineOf = l => { const [u] = unitList(l); return u ? (u.size === "normal" ? u.title : `${u.title} (${u.size})`) : l; };
@@ -602,6 +605,7 @@ const unitLineOf = l => { const [u] = unitList(l); return u ? (u.size === "norma
 function unitsOfSteps(steps) {
   const by = new Map();
   for (const s of steps) {
+    if (s.units) { for (const l of s.units) { const [u] = unitList(l); if (u && !by.has(u.title.toLowerCase())) by.set(u.title.toLowerCase(), u); } continue; }
     const k = s.topic.toLowerCase(), u = by.get(k) || { title: s.topic, size: "normal" };
     if (s.part) u.size = "heavy"; else if ((s.estMin || 60) <= 30 && u.size !== "heavy") u.size = "light";
     by.set(k, u);
@@ -652,11 +656,38 @@ function unitsPrompt({ title, course, due }) {
     'After a unit that is big or hard, add " (heavy)". After a small or easy one, add " (light)". Leave the rest as they are.',
     "", "Here it is:", ""].join("\n");
 }
+/* ---------- fewer, bigger steps ----------
+   An exam plan can have one step per unit, or a few review sessions that each cover several units
+   (plan.js, simplePlan). The menu switches between them; finished steps and reviews stay. */
+const openUnitSteps = m => m.steps.filter(s => !s.done && s.kind === "study" && (s.topic || s.units));
+function simpleSwitch(m) {
+  if (m.template !== "exam" || m.due < Date.now()) return "";
+  const open = openUnitSteps(m), units = unitsOfSteps(open);
+  if (open.some(s => s.units)) return units.length > 1 ? `<button role="menuitem" data-act="simple-off">${svg("listChecks")}One step per unit</button>` : "";
+  return open.length > 2 ? `<button role="menuitem" data-act="simple-on">${svg("layers")}Fewer, bigger steps</button>` : "";
+}
+async function regroup(m, simple) {
+  const units = unitList(unitsOfSteps(openUnitSteps(m)).join("\n"));
+  if (!units.length) return;
+  const breaks = await loadBreaks(), space = await spacing(), blocked = m.blockedDays || DEFAULT_BLOCKED, now = Date.now();
+  const fresh = buildPlan("exam", now, m.due, blocked, { topics: units, simple }).filter(s => s.kind === "study");
+  const keep = m.steps.filter(s => s.done || s.kind !== "study" || !(s.topic || s.units));
+  let steps = offBreaks([...keep, ...fresh], now, m.due, breaks, blocked).steps;
+  steps = respace({ ...m, steps }, space.all, now, space.ctx).steps.sort((a, b) => a.date - b.date);
+  const before = m.steps;
+  await update(m.id, x => ({ ...x, simple, steps }));
+  renderDetail(m.id);
+  ctx0.toast(simple ? `${units.length} units in ${fresh.length} review session${fresh.length === 1 ? "" : "s"}` : `One step for each of ${units.length} units`, { label: "Undo", run: async () => {
+    const t = document.querySelector(".toast"); if (t) t.hidden = true;
+    await update(m.id, x => ({ ...x, simple: m.simple, steps: before })); if (current === m.id) renderDetail(m.id);
+  } });
+}
+
 /** "Split into units" on an exam plan: unfinished study steps become one step per unit. Finished steps,
     the final review and "again" steps stay. A unit you already finished a step for isn't added again. */
 async function openUnits(m) {
   const doneTopics = new Set(m.steps.filter(s => s.done && s.topic).map(s => s.topic.toLowerCase()));
-  const current = unitsOfSteps(m.steps.filter(s => !s.done && s.kind === "study" && s.topic));
+  const current = unitsOfSteps(m.steps.filter(s => !s.done && s.kind === "study" && (s.topic || s.units)));
   const fromSyl = await syllabusUnits(m.course, m.due);
   const breaks = await loadBreaks(), space = await spacing(), blocked = m.blockedDays || DEFAULT_BLOCKED;
   const back = document.createElement("div"); back.className = "ap-back";
@@ -675,7 +706,7 @@ async function openUnits(m) {
   const build = () => {
     const units = unitList(f.units.value).filter(u => !doneTopics.has(u.title.toLowerCase()));
     if (!units.length || m.due < Date.now()) return [];
-    const fresh = buildPlan("exam", Date.now(), m.due, blocked, { topics: units }).filter(s => s.kind === "study");
+    const fresh = buildPlan("exam", Date.now(), m.due, blocked, { topics: units, simple: m.simple }).filter(s => s.kind === "study");
     const keep = m.steps.filter(s => s.done || s.kind !== "study");
     const steps = offBreaks([...keep, ...fresh], Date.now(), m.due, breaks, blocked).steps;
     return respace({ ...m, steps }, space.all, Date.now(), space.ctx).steps.sort((a, b) => a.date - b.date);
@@ -1045,7 +1076,7 @@ async function mount(el, ctx) {
       const m = await update(id, m => ({ ...m, steps: m.steps.map(x => x.id === sid ? { ...x, rating: shaky ? "shaky" : "good" } : x) }));
       const s = m && m.steps.find(x => x.id === sid);
       if (shaky && s) {
-        const r = await addReview(id, { topic: s.topic || s.title.replace(/^(Quiz yourself|Study):\s*/, ""), ref: `step:${s.id}` });
+        const r = await addReview(id, { topic: s.units && s.units.length ? unitNames(s.units).join(", ") : s.topic || s.title.replace(/^(Quiz yourself|Study):\s*/, ""), ref: `step:${s.id}` });
         if (r) reviewToast(id, [r]);
       }
       renderDetail(id);
@@ -1109,6 +1140,8 @@ async function mount(el, ctx) {
       openCreator(root, { prefill: { name: tplLabel(raw) === "Custom" ? raw.title : `My ${tplLabel(raw).toLowerCase()}`, steps: stepsFromPlan({ id, ...raw }) }, toast: ctx0.toast });
     } else if (act === "units") {
       const raw = await store.get(APP, id); if (raw) openUnits({ id, ...raw });
+    } else if (act === "simple-on" || act === "simple-off") {
+      const raw = await store.get(APP, id); if (raw) await regroup({ id, ...raw }, act === "simple-on");
     } else if (act === "edit") {
       const raw = await store.get(APP, id); openSheet({ edit: { id, ...raw } });
     } else if (act === "del") {

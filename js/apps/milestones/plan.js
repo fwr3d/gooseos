@@ -83,10 +83,18 @@ export function placeSteps(steps, from, due, blocked = DEFAULT_BLOCKED) {
    ("Functions", "Rate of change"), every unit is its own study step ("Review Functions"). With more units than
    evenings, units share an evening, back to back. Without units, 1 to 3 open sessions.
    A unit can be light (one 30 min step) or heavy (two steps on different days, part 1 and 2).
+   Simple plans (opts.simple, or on their own with more than SIMPLE_OVER units) put the units into a few
+   bigger review sessions instead ("Review Functions through Limits"), each listing what it covers:
+   { kind: "study", units: [unit lines, like "Derivatives (heavy)"] }.
    (Older saved plans may still have the longer kinds: gather, first, quiz, practice,
    mistakes, cheat, night, again. Those keep working.) */
 const at8 = (day, h = STEP_HOUR) => { const t = new Date(day); t.setHours(h, 0, 0, 0); return +t; };
 export const UNIT_MIN = 60;
+/** More units than this and an exam plan is simple, unless you pick otherwise. */
+export const SIMPLE_OVER = 5;
+const unitMin = u => u.size === "light" ? 30 : u.size === "heavy" ? 2 * UNIT_MIN : UNIT_MIN;
+/** "Review Functions", "Review Functions and Limits", "Review Functions through Derivatives" */
+const sessionTitle = names => names.length === 1 ? `Review ${names[0]}` : names.length === 2 ? `Review ${names[0]} and ${names[1]}` : `Review ${names[0]} through ${names[names.length - 1]}`;
 // How big a unit is, written after it in the units box: "Derivatives (heavy)".
 // Light is one short step, normal one hour, heavy two one-hour steps on different days.
 export const SIZES = ["light", "normal", "heavy"];
@@ -105,6 +113,8 @@ export function unitList(text) {
   return out;
 }
 export const unitsFrom = text => unitList(text).map(u => u.title);
+/** The unit names in a list of unit lines ("Derivatives (heavy)" → "Derivatives"). */
+export const unitNames = lines => (lines || []).map(l => (unitList(l)[0] || { title: String(l) }).title);
 /** One line of the units box, with its size if it isn't normal. */
 export const unitLine = u => u.size && u.size !== "normal" ? `${u.title} (${u.size})` : u.title;
 /** Set the size of one unit in the units box text, keeping the other lines as typed. */
@@ -115,8 +125,8 @@ export function setUnitSize(text, title, size) {
   }).join("\n");
 }
 
-/** Exam steps with dates. opts: { topics: [] } (the units: names, or { title, size }) */
-export function examPlan(from, due, blocked = DEFAULT_BLOCKED, { topics = [] } = {}) {
+/** Exam steps with dates. opts: { topics: [] (the units: names, or { title, size }), simple } */
+export function examPlan(from, due, blocked = DEFAULT_BLOCKED, { topics = [], simple } = {}) {
   // a heavy unit is two sessions: learn it, then come back to it another day
   const seen = new Set(), ts = [];
   for (const t of topics) {
@@ -126,6 +136,8 @@ export function examPlan(from, due, blocked = DEFAULT_BLOCKED, { topics = [] } =
     if (u.size === "heavy") ts.push({ ...u, part: 1 }, { ...u, part: 2 });
     else ts.push(u);
   }
+  const units = ts.filter(u => u.part !== 2).map(({ part, ...u }) => u);
+  if ((simple ?? units.length > SIMPLE_OVER) && units.length > 1) return simplePlan(from, due, blocked, units);
   // part 2 of a heavy unit goes after every first pass, so the two land on different days
   ts.sort((a, b) => (a.part === 2) - (b.part === 2));
   const nightBefore = startOfDay(due - 864e5);
@@ -151,6 +163,34 @@ export function examPlan(from, due, blocked = DEFAULT_BLOCKED, { topics = [] } =
   // the night before (never in the past, never after the exam)
   const t = at8(nightBefore);
   add({ title: "Final review", estMin: 45, kind: "review" }, t > from ? Math.min(t, due - 3600e3) : Math.min(from + 30 * 60e3, due));
+  return chainDays(out, from, due);
+}
+
+/** A simple exam plan: the units, in the order they were taught, split into a few review sessions, then the final review. */
+function simplePlan(from, due, blocked, units) {
+  const nightBefore = startOfDay(due - 864e5);
+  const before = b => availableDays(from, due, b).filter(d => +d < +nightBefore);
+  let days = before(blocked);
+  if (days.length < 3) { const all = before([]); if (all.length > days.length) days = all; }
+  if (!days.length) days = [startOfDay(from)];
+  const n = days.length, total = units.reduce((t, u) => t + unitMin(u), 0);
+  // a session is about two hours of material at most; never more sessions than units or open days, and at most 4
+  const k = Math.max(1, Math.min(units.length, n, 4, Math.max(n >= 6 ? 2 : 1, Math.ceil(total / 120))));
+  const at = i => k === 1 ? Math.floor((n - 1) / 2) : Math.round(i * (n - 1) / (k - 1));
+  const out = [];
+  let i = 0;
+  for (let j = 0; j < k; j++) {
+    const runsLeft = k - j, goal = units.slice(i).reduce((t, u) => t + unitMin(u), 0) / runsLeft;
+    const run = [units[i++]];
+    let mins = unitMin(run[0]);
+    // keep adding units while it stays near an even share, leaving at least one unit per session still to come
+    while (units.length - i > runsLeft - 1 && (j === k - 1 || mins + unitMin(units[i]) / 2 <= goal)) { mins += unitMin(units[i]); run.push(units[i++]); }
+    const est = Math.min(150, Math.max(45, Math.round(mins * 0.75 / 15) * 15));
+    out.push({ title: k === 1 ? "Full review" : sessionTitle(run.map(u => u.title)), estMin: est, kind: "study", units: run.map(unitLine),
+      date: stepTime(days[Math.max(0, Math.min(n - 1, at(j)))], due, from) });
+  }
+  const t = at8(nightBefore);
+  out.push({ title: "Final review", estMin: 45, kind: "review", date: t > from ? Math.min(t, due - 3600e3) : Math.min(from + 30 * 60e3, due) });
   return chainDays(out, from, due);
 }
 
@@ -236,7 +276,7 @@ export function buildPlan(template, from, due, blocked = DEFAULT_BLOCKED, opts =
   const placed = template === "exam" ? examPlan(from, due, blocked, opts) : placeSteps(templateSteps(template, opts), from, due, blocked);
   return placed.map((s, i) => ({
     id: "s" + (i + 1) + Math.random().toString(36).slice(2, 6), title: s.title, date: s.date, estMin: s.estMin || 45, done: false,
-    ...(s.kind ? { kind: s.kind } : {}), ...(s.topic ? { topic: s.topic } : {}), ...(s.part ? { part: s.part } : {}),
+    ...(s.kind ? { kind: s.kind } : {}), ...(s.topic ? { topic: s.topic } : {}), ...(s.part ? { part: s.part } : {}), ...(s.units ? { units: s.units } : {}),
   }));
 }
 

@@ -23,7 +23,7 @@ import { courseColor, knownCourses } from "../deadlines/deadlines.js";
 import { loadSyllabi, saveSyllabus, removeSyllabus, fileText, keyOf } from "./syllabi.js";
 import { loadMilestones } from "../milestones/milestones.js";
 import { listDocs, saveDoc, parseQuestions, copyText } from "../milestones/workspace.js";
-import { GROUPS, OUT, homeGroup, fits, promptContext, buildPrompt, claudeUrl, optionsFor, optionsHtml, pickOption, rememberOptions } from "../milestones/prompts.js";
+import { GROUPS, OUT, homeGroup, fits, promptContext, buildPrompt, claudeUrl, optionsFor, optionsHtml, pickOption, rememberOptions, syncOptions } from "../milestones/prompts.js";
 
 const APP = "prompts", D = 864e5;
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -319,11 +319,11 @@ async function openPrompt(p) {
   addEventListener("keydown", onKey);
   back.addEventListener("click", async e => {
     if (e.target === back || e.target.closest("[data-x]")) { close(); return; }
-    const ob = e.target.closest("[data-opt], [data-unit]");
+    const ob = e.target.closest("[data-opt], [data-unit], [data-unit-all]");
     if (ob) {
-      if (!pickOption(o, ob)) return;
+      if (!pickOption(o, ob, c)) return;
       rememberOptions(p, o);
-      for (const x of ob.parentElement.children) x.setAttribute("aria-pressed", String(x.dataset.unit != null ? o.units.includes(x.dataset.unit) : String(o[x.dataset.opt]) === x.dataset.v));
+      syncOptions(back, o, c);
       ta.value = buildPrompt(p, c, { file, opts: o });
       return;
     }

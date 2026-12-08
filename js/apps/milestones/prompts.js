@@ -14,6 +14,7 @@ import * as store from "../../store.js";
 import { parseQuestions, copyText } from "./workspace.js";
 import { openOutside } from "../kit.js";
 import { syllabusOf, syllabusBlock } from "../prompts/syllabi.js";
+import { unitNames } from "./plan.js";
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const list = xs => xs.map(x => `- ${x}`).join("\n");
@@ -31,9 +32,16 @@ export function promptContext(m, step, docs = [], att = []) {
   const course = String(m.course || "").trim();
   const what = `${m.title}${course ? ` (${course})` : ""}`;
   const clean = t => String(t || "").replace(/^(study|review)\s*(\(\d+ of \d+\))?\s*:\s*/i, "").trim();
-  const topical = s => !["review", "night", "again"].includes(s.kind) && (!!s.topic || !/^(study|final review|full review|review \d+ shaky)/i.test(s.title || ""));
-  const topics = [...new Set(m.steps.filter(topical).map(s => clean(s.topic || s.title)).filter(Boolean))];
-  const topic = step ? clean(step.topic || step.title) || m.title : m.title;
+  const topical = s => !s.units && !["review", "night", "again"].includes(s.kind) && (!!s.topic || !/^(study|final review|full review|review \d+ shaky)/i.test(s.title || ""));
+  // a simple plan's review sessions list their units (plan.js); a plan made from units remembers them too
+  const fromUnits = [...m.steps.flatMap(s => unitNames(s.units)), ...unitNames(m.autoUnits)];
+  const topics = [...new Set([...fromUnits, ...m.steps.filter(topical).map(s => clean(s.topic || s.title))].filter(Boolean))];
+  const own = step ? unitNames(step.units) : [];
+  // a step that isn't about one unit (a review session, the final review, "Study (1 of 3)") can focus on any of its units
+  const broad = !!step && m.template === "exam" && !step.topic && own.length !== 1 && ["study", "review"].includes(step.kind);
+  const topic = !step ? m.title : own.length === 1 ? own[0] : own.length ? own.join(", ") : broad ? m.title : clean(step.topic || step.title) || m.title;
+  // the units you can pick from to focus the prompt on
+  const pool = !step ? topics : own.length > 1 ? own : broad ? topics : [];
   // questions marked shaky in practice, as their text
   const shaky = [];
   for (const d of docs.filter(d => d.kind === "questions" && d.marks)) {
@@ -51,7 +59,7 @@ export function promptContext(m, step, docs = [], att = []) {
   // questions you already have, so new ones don't repeat them
   const have = docs.filter(d => d.kind === "questions").flatMap(d => parseQuestions(d.body).map(q => q.q.replace(/\s+/g, " ").slice(0, 120))).slice(0, 25);
   const mins = m.steps.filter(s => !s.done).reduce((n, s) => n + (s.estMin || 0), 0);
-  return { m, step, kind: m.template || "custom", course, what, when, topic, topics, shaky: shaky.slice(0, 15), files, open, math, code,
+  return { m, step, kind: m.template || "custom", course, what, when, topic, topics, pool, shaky: shaky.slice(0, 15), files, open, math, code,
     exam: m.template === "exam", solid: rated("good"), weak: rated("shaky"), have, mins, lang: langOf(hay), syllabus: syllabusOf(course) };
 }
 /** The programming language a class uses, when its name, topics or files say so. */
@@ -87,7 +95,7 @@ export function optionsFor(p, c) {
   for (const k of Object.keys(def)) if (k !== "units") o[k] = OPTS[k].values.some(v => (Array.isArray(v) ? v[0] : v) === last[k]) ? last[k] : def[k];
   // the language starts as the one the class uses, when GooseOS can tell
   if (def.lang && o.lang === "auto" && c.lang && OPTS.lang.values.some(([v]) => v === c.lang)) o.lang = c.lang;
-  if (def.units && c.topics.length > 1 && !c.step) o.units = [...c.topics];
+  if (def.units && c.pool.length > 1) o.units = [...c.pool];
   return o;
 }
 export function rememberOptions(p, o) {
@@ -99,7 +107,8 @@ export function optionsHtml(p, o, c) {
   for (const k of Object.keys(p.opts || {})) {
     if (k === "units") {
       if (!o.units) continue;
-      rows.push(`<div class="po-row"><span class="po-lab">${OPTS.units.label}</span><div class="ak-tabs po-tabs">${c.topics.map(t => `<button data-unit="${esc(t)}" aria-pressed="${o.units.includes(t)}">${esc(t)}</button>`).join("")}</div></div>`);
+      const all = o.units.length === c.pool.length;
+      rows.push(`<div class="po-row"><span class="po-lab" title="Tap a unit to make this prompt about just that one">Focus on</span><div class="ak-tabs po-tabs"><button data-unit-all aria-pressed="${all}">All ${c.pool.length}</button>${c.pool.map(t => `<button data-unit="${esc(t)}" aria-pressed="${!all && o.units.includes(t)}">${esc(t)}</button>`).join("")}</div></div>`);
       continue;
     }
     const vals = OPTS[k].values.map(v => Array.isArray(v) ? v : [v, String(v)]);
@@ -107,12 +116,27 @@ export function optionsHtml(p, o, c) {
   }
   return rows.length ? `<div class="po-opts">${rows.join("")}</div>` : "";
 }
-/** Apply a click on an option button to o. Returns true when something changed. */
-export function pickOption(o, btn) {
+/** Show the picked options on the buttons inside box. */
+export function syncOptions(box, o, c) {
+  const all = o.units && c && o.units.length === c.pool.length;
+  for (const x of box.querySelectorAll("[data-opt], [data-unit], [data-unit-all]")) x.setAttribute("aria-pressed", String(
+    x.dataset.unitAll != null ? !!all : x.dataset.unit != null ? !all && o.units.includes(x.dataset.unit) : String(o[x.dataset.opt]) === x.dataset.v));
+}
+/** What a prompt is about, for its file and doc names: the units you focused on, the step, or the whole plan. */
+const focusOf = (c, o) => o && o.units && o.units.length < c.pool.length ? o.units.join(", ") : c.step ? c.topic : c.m.title;
+/** Apply a click on an option button to o (c: the prompt context, for its units). Returns true when something changed.
+    Units work as a focus: with All on, a unit makes the prompt about just that one; more can be added after. */
+export function pickOption(o, btn, c) {
+  if (btn.dataset.unitAll != null) {
+    if (!c || o.units.length === c.pool.length) return false;
+    o.units = [...c.pool]; return true;
+  }
   if (btn.dataset.unit != null) {
-    const t = btn.dataset.unit, on = o.units.includes(t);
-    if (on && o.units.length === 1) return false;      // keep at least one unit
-    o.units = on ? o.units.filter(x => x !== t) : [...o.units, t];
+    const t = btn.dataset.unit, on = o.units.includes(t), all = c && o.units.length === c.pool.length;
+    if (all) { o.units = [t]; return true; }
+    if (on && o.units.length === 1) { if (!c) return false; o.units = [...c.pool]; return true; }   // the last one off: back to all
+    const next = on ? o.units.filter(x => x !== t) : [...o.units, t];
+    o.units = c ? c.pool.filter(x => next.includes(x)) : next;      // keep the taught order
     return true;
   }
   const k = btn.dataset.opt, raw = btn.dataset.v, v = typeof OPTS[k].values[0] === "number" ? +raw : raw;
@@ -296,7 +320,7 @@ export function defaultPrompt(c, kind) {
   const p = g.prompts.find(ok) || GROUPS.flatMap(x => x.prompts).find(ok);
   return buildPrompt(p, c);
 }
-const titleFor = (p, c) => `${p.label}: ${c.step ? c.topic : c.m.title}`.slice(0, 80);
+const titleFor = (p, c, o) => `${p.label}: ${focusOf(c, o)}`.slice(0, 80);
 // claude.ai can open a new chat with the prompt already typed in; very long prompts are just copied
 export const claudeUrl = text => text.length > 6000 ? "https://claude.ai/new" : `https://claude.ai/new?q=${encodeURIComponent(text)}`;
 
@@ -304,7 +328,7 @@ export const claudeUrl = text => text.length > 6000 ? "https://claude.ai/new" : 
    Pick a prompt, "Make it in Claude" opens a chat with it typed in and asks for a file
    (gooseos-….md). Drop that file on the sheet and it's saved here. The Prompts app sees the
    same run (app "prompts", "r-…") while it waits, so it can be dropped there too. */
-const fileFor = (p, c) => `gooseos-${slugOf(c.step ? c.topic : c.m.title) || "plan"}-${slugOf(p.label) || "doc"}.md`;
+const fileFor = (p, c, o) => `gooseos-${slugOf(focusOf(c, o)) || "plan"}-${slugOf(p.label) || "doc"}.md`;
 const slugOf = s => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 28).replace(/-$/, "");
 const runKey = () => "r-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const baseName = n => String(n || "").toLowerCase().replace(/\s*\(\d+\)(?=\.[a-z0-9]+$)/, "").trim();
@@ -340,7 +364,7 @@ export function openPrompts(root, { m, step, docs, att, toast, save, onSaved }) 
   let o = {};
   function drawOne(p) {
     cur = p; run = null; o = optionsFor(p, c);
-    const file = fileFor(p, c), text = buildPrompt(p, c, { file, opts: o }), blanks = (text.match(/\[[^\]]+\]/g) || []).length;
+    const file = fileFor(p, c, o), text = buildPrompt(p, c, { file, opts: o }), blanks = (text.match(/\[[^\]]+\]/g) || []).length;
     sheet.innerHTML = `<div class="pr-h"><button class="icon-btn" data-back aria-label="All prompts">${svg("chevronLeft")}</button><h2>${esc(p.label)}</h2><button class="icon-btn" data-x aria-label="Close">${svg("x")}</button></div>
       <span class="pr-hint">For ${esc(c.step ? `${c.topic} · ${c.m.title}` : c.m.title)}${blanks ? `. Fill in the part${blanks === 1 ? "" : "s"} in [brackets] in Claude` : ""}${p.mat && c.files.length ? `, and attach ${esc(andList(c.files))}` : ""}.${c.syllabus ? ` Your ${esc(c.course)} syllabus is added at the end.` : ""}</span>
       ${optionsHtml(p, o, c)}
@@ -355,8 +379,8 @@ export function openPrompts(root, { m, step, docs, att, toast, save, onSaved }) 
     let p = cur, out = p.out;
     if (!body.trim()) { toast && toast("That's empty."); return; }
     if (out === "questions" && !parseQuestions(body).length) out = "note";
-    const id = await save({ kind: out, title: titleFor(p, c), body: body.trim() });
-    const file = fileFor(p, c);
+    const id = await save({ kind: out, title: titleFor(p, c, o), body: body.trim() });
+    const file = fileFor(p, c, o);
     try {
       const rows = await store.list("prompts");
       const r = run || rows.map(x => ({ id: x.id, ...x.data })).find(x => x.status === "waiting" && baseName(x.file) === baseName(name || file));
@@ -377,19 +401,20 @@ export function openPrompts(root, { m, step, docs, att, toast, save, onSaved }) 
     const b = e.target.closest("[data-p]");
     if (b) { drawOne(GROUPS.flatMap(g => g.prompts).find(p => p.id === b.dataset.p)); return; }
     const ta = sheet.querySelector(".pr-text");
-    const ob = e.target.closest("[data-opt], [data-unit]");
+    const ob = e.target.closest("[data-opt], [data-unit], [data-unit-all]");
     if (ob && cur) {
-      if (!pickOption(o, ob)) return;
+      if (!pickOption(o, ob, c)) return;
       rememberOptions(cur, o);
-      for (const x of ob.parentElement.children) x.setAttribute("aria-pressed", String(x.dataset.unit != null ? o.units.includes(x.dataset.unit) : o[x.dataset.opt] === (typeof o[x.dataset.opt] === "number" ? +x.dataset.v : x.dataset.v)));
-      ta.value = buildPrompt(cur, c, { file: fileFor(cur, c), opts: o });
+      syncOptions(sheet, o, c);
+      const drop = sheet.querySelector(".pr-drop b"); if (drop) drop.textContent = `Drop ${fileFor(cur, c, o)} here`;
+      ta.value = buildPrompt(cur, c, { file: fileFor(cur, c, o), opts: o });
       return;
     }
     if (e.target.closest("[data-copy]")) { const ok = await copyText(ta.value); if (toast) toast(ok ? "Prompt copied" : "Couldn't copy. Select the text instead."); return; }
     if (e.target.closest("[data-go]")) {
       await copyText(ta.value);
       openOutside(claudeUrl(ta.value));
-      const file = fileFor(cur, c);
+      const file = fileFor(cur, c, o);
       run = { id: runKey(), label: cur.label, mid: c.m.id, ...(c.step ? { sid: c.step.id } : {}), out: cur.out, file, status: "waiting", created: Date.now() };
       try { const { id, ...data } = run; await store.put("prompts", id, data); } catch (err) { /* still works without the run */ }
       if (toast) toast(ta.value.length > 6000 ? "Prompt copied. Paste it into the new chat." : "Opened in Claude. Drop the file here when it's made.");
