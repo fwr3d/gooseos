@@ -149,28 +149,44 @@
 .np-fb{height:34px;padding:0 12px;border-radius:99px;border:1px solid var(--k-line2,var(--line));background:var(--k-card,var(--panel));color:var(--k-ink,var(--ink));font:500 13px var(--k-sans,var(--f-ui));cursor:pointer;white-space:nowrap}
 .np-fb.main{background:var(--k-ink,var(--ink));border-color:var(--k-ink,var(--ink));color:var(--k-card,var(--panel))}
 
-/* ---------- window controls (Whiteboard on a wide screen): dock, float, minimize, maximize ---------- */
+/* ---------- window controls (Whiteboard on a wide screen): dock, float, minimize, maximize ----------
+   notes-panel.js sets the card's left, top, width and height; data-win says which mode it's in. */
 .np-wc{display:flex;gap:2px;flex:none}
 .ak .np-h .np-wc .icon-btn{width:28px;height:28px;border:0;background:none;color:var(--k-muted,var(--muted))}
 .ak .np-h .np-wc .icon-btn:hover{background:var(--k-surf,var(--surface-2));color:var(--k-ink,var(--ink))}
 .ak .np-h .np-wc .icon-btn[aria-pressed="true"]{background:var(--k-ink,var(--ink));color:var(--k-card,var(--panel))}
 .ak .np-h .np-wc .icon-btn .ic{width:14px;height:14px}
-.np-grip{display:none}
-.np-rz{display:none}
+.np-grip,.np-e{display:none}
 @media (max-width:899px){.np-wc{display:none}}
 @media (min-width:900px){
   .np-grip{display:block;flex:none;align-self:center;width:3px;height:3px;margin:0 6px 0 0;transform:translateY(-5px);border-radius:50%;opacity:.5;
     background:var(--k-muted,var(--muted));color:var(--k-muted,var(--muted));box-shadow:5px 0,0 5px,5px 5px,0 10px,5px 10px}
-  .np:has(.np-grip) .np-h{cursor:grab}
+  .np:has(.np-grip) .np-h{cursor:grab;touch-action:none}
   .np-dragging,.np-dragging .np-h{cursor:grabbing;user-select:none}
   .np-dragging{box-shadow:0 14px 34px rgba(0,0,0,.22)!important;opacity:.94}
-  .np-float .np-rz{display:block;position:absolute;right:3px;bottom:3px;width:16px;height:16px;cursor:nwse-resize;z-index:3;
-    border-right:2px solid var(--k-line2,var(--line));border-bottom:2px solid var(--k-line2,var(--line));border-radius:0 0 8px 0}
-  .np-float{position:absolute}
-  /* minimized: just the header bar, where it was */
-  .np.np-min{height:auto!important;bottom:auto!important}
-  .np-min :is(.np-cbar,.np-bw,.np-b,.np-f,.np-rz){display:none!important}
-  .ak .np.np-min .np-h{border-bottom:0}
+  .np-dragging,.np-sizing{user-select:none}
+  /* resize edges: every side of a floating card; the inner side of a docked one */
+  .np[data-win]{position:absolute}
+  .np-e{position:absolute;z-index:3;touch-action:none}
+  .np-e-w,.np-e-e{top:12px;bottom:12px;width:10px;cursor:ew-resize}
+  .np-e-w{left:-4px}.np-e-e{right:-4px}
+  .np-e-s{left:12px;right:12px;bottom:-4px;height:10px;cursor:ns-resize}
+  .np-e-sw,.np-e-se{bottom:-4px;width:16px;height:16px}
+  .np-e-sw{left:-4px;cursor:nesw-resize}.np-e-se{right:-4px;cursor:nwse-resize}
+  .np[data-win="float"]:not(.np-min) .np-e,
+  .np:is([data-win="right"],[data-win="half"]):not(.np-min) .np-e-w,
+  .np[data-win="left"]:not(.np-min) .np-e-e{display:block}
+  .np-e:hover::after,.np-sizing .np-e::after{content:"";position:absolute;inset:3px;border-radius:4px;background:var(--k-line2,var(--line))}
+  .np-e-s:hover::after,.np-e-se:hover::after,.np-e-sw:hover::after{inset:3px}
+  /* minimized: a one-line bar */
+  .np.np-min{height:auto}
+  .np-min :is(.np-cbar,.np-bw,.np-b,.np-f){display:none!important}
+  .ak .np.np-min .np-h{border-bottom:0;padding-top:10px;padding-bottom:10px;align-items:center}
+  .ak .np.np-min .np-h .np-t b{-webkit-line-clamp:1;font-size:14.5px}
+  .ak .np.np-min .np-h .np-t span{display:none}
+  .np-min :is([data-np="list"],[data-win="float"],[data-win="dock"],[data-win="max"]){display:none!important}
+  .np-min .np-h .np-t{cursor:pointer}
+  .np-min .np-grip{transform:translateY(-5px)}
   /* maximized: contents always open on the left, the text in a reading column */
   .np-max .np-cbar{display:none!important}
   .np-max .np-bw{flex-direction:row}
@@ -178,13 +194,15 @@
   .np-max .np-toc[hidden]{display:none}
   .np-max .np-b{flex:1}
   .np-max .np-doc{max-width:720px;margin:0 auto!important;font-size:18px}
-  /* drop boxes while you drag */
-  .np-zones{position:absolute;top:0;bottom:0;z-index:5;pointer-events:none}
-  .np-zones>div{position:absolute;border:2px dashed var(--k-line2,var(--line));border-radius:16px;background:color-mix(in srgb,var(--k-card,#fff) 55%,transparent);display:grid;place-items:center}
+  /* while you drag: where it would dock. A box lights up when you push against its edge. */
+  .np-zones{position:absolute;z-index:5;pointer-events:none}
+  .np-zones>div{position:absolute;border:2px dashed var(--k-line2,var(--line));border-radius:16px;display:grid;place-items:center;opacity:.55;transition:opacity .12s}
   .np-zones>div span{padding:6px 12px;border-radius:99px;background:var(--k-card,var(--panel));border:1px solid var(--k-line,var(--line));font:600 13px var(--k-sans,var(--f-ui));color:var(--k-ink,var(--ink))}
-  .np-zones>div.on{border-color:var(--k-blue,#2f5bea);background:color-mix(in srgb,var(--k-blue,#2f5bea) 12%,transparent)}
+  .np-zones>div.on{opacity:1;border-color:var(--k-blue,#2f5bea);background:color-mix(in srgb,var(--k-blue,#2f5bea) 12%,transparent)}
   .np-zones>div.on span{background:var(--k-blue,#2f5bea);border-color:var(--k-blue,#2f5bea);color:#fff}
-  .np-zones [data-z="left"]{left:14px;top:14px;bottom:14px;width:260px}
-  .np-zones [data-z="right"]{right:14px;top:14px;bottom:14px;width:260px}
-  .np-zones [data-z="half"]{left:290px;right:290px;top:14px;height:96px}
+  .np-zones [data-z="left"]{left:14px;top:14px;bottom:14px;width:min(380px,32%)}
+  .np-zones [data-z="right"]{right:14px;top:14px;bottom:14px;width:min(380px,32%)}
+  .np-zones [data-z="half"]{left:calc(min(380px,32%) + 28px);right:calc(min(380px,32%) + 28px);top:14px;height:80px}
+  .np-zones>p{position:absolute;left:50%;bottom:96px;transform:translateX(-50%);margin:0;padding:7px 12px;border-radius:99px;background:var(--k-ink,var(--ink));color:var(--k-card,var(--panel));font:500 12.5px var(--k-sans,var(--f-ui));white-space:nowrap}
+  .np-zones.near>p{opacity:0}
 }

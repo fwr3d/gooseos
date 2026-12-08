@@ -151,12 +151,14 @@ export function notesPanel({ host, panel, button, get, set, key, course, area })
   });
   try { const h = localStorage.getItem(key); if (h) host.style.setProperty("--np-h", h); } catch (_) { /* ignore */ }
 
-  /* ---------- window: on a wide screen (when the host passes area()), the panel can dock left or
-     right, take half, float anywhere, shrink to its header or fill the board. Saved per app in
-     localStorage under key + "-win": { mode: "right" | "left" | "half" | "float" | "max",
-     min: true while shrunk, prev: the mode to go back to from max, x, y, w, h: the float box } ---------- */
-  const WKEY = key + "-win", MODES = ["left", "half", "float", "max"];
-  let win = { mode: "right" };
+  /* ---------- window: on a wide screen (when the host passes area(), the board), the panel can dock
+     right or left, take half, float anywhere, shrink to a one-line bar or fill the board. Every size
+     and spot is measured from the board, so it never runs off it, and a docked panel stops above the
+     drawing tools when they'd overlap. Saved per app in localStorage under key + "-win":
+     { mode: "right" | "left" | "half" | "float" | "max", min: true while shrunk, prev: the mode to go
+       back to from max, dw: docked width, x, y, w, h: the float box (board pixels) } ---------- */
+  const WKEY = key + "-win", M = 14, MINW = 320, MINH = 220;
+  let win = { mode: "right" }, geo = null, watched = null;
   try { win = { mode: "right", ...JSON.parse(localStorage.getItem(WKEY) || "{}") }; } catch (_) { /* ignore */ }
   const saveWin = () => { try { localStorage.setItem(WKEY, JSON.stringify(win)); } catch (_) { /* ignore */ } };
   const wide = () => !!area && !matchMedia(PHONE).matches;
@@ -166,28 +168,46 @@ export function notesPanel({ host, panel, button, get, set, key, course, area })
     const b = (w, icon, label, on) => `<button class="icon-btn np-wb" data-win="${w}" aria-label="${label}" title="${label}"${on === undefined ? "" : ` aria-pressed="${on}"`}>${svg(icon)}</button>`;
     return `<span class="np-wc" role="group" aria-label="Panel size">${b("min", win.min ? "chevronDown" : "minus", win.min ? "Open it back up (Ctrl+.)" : "Minimize (Ctrl+.)")}${win.mode === "float" ? b("dock", "panelRight", "Dock to the side") : b("float", "popOut", "Float it: drag the top bar to move it")}${win.mode === "max" ? b("restore", "minimize2", "Back to the side", true) : b("max", "maximize2", "Maximize")}</span>`;
   }
-  /** The float box, kept inside the board. */
-  function fit(a) {
-    const W = a.clientWidth, H = a.clientHeight;
-    win.w = Math.round(Math.min(Math.max(win.w || 420, 300), W - 20));
-    win.h = Math.round(Math.min(Math.max(win.h || 560, 220), H - 20));
-    win.x = Math.round(Math.min(Math.max(win.x ?? W - win.w - 42, 0), W - win.w));
-    win.y = Math.round(Math.min(Math.max(win.y ?? 14, 0), H - 48));
+  /** Where the panel goes, in board pixels: { x, y, w, h } (h null when shrunk to a bar). */
+  function place(a) {
+    const W = a.clientWidth, H = a.clientHeight, ar = a.getBoundingClientRect();
+    const tools = a.querySelector(".wb-dock"), tr = tools && tools.getBoundingClientRect();
+    // the lowest the panel's bottom can go without covering the tools, if it's above them
+    const floor = (x, w) => tr && tr.width && x < tr.right - ar.left && x + w > tr.left - ar.left && tr.top - ar.top - 12 - M > 300 ? tr.top - ar.top - 12 : H - M;
+    const m = win.mode, dw = Math.round(Math.min(Math.max(win.dw || Math.min(Math.max(innerWidth * 0.32, 380), 500), MINW), W * 0.65));
+    if (m === "max") return { x: M, y: M, w: W - 2 * M, h: H - 2 * M };
+    if (m === "float") {
+      win.w = Math.round(Math.min(Math.max(win.w || 420, MINW), W - 2 * M));
+      win.h = Math.round(Math.min(Math.max(win.h || 560, MINH), H - 2 * M));
+      win.x = Math.round(Math.min(Math.max(win.x ?? W - win.w - 3 * M, 0), W - win.w));
+      win.y = Math.round(Math.min(Math.max(win.y ?? M, 0), H - (win.min ? 56 : win.h)));
+      // above the drawing tools it stops short of them instead of covering them
+      const fl = floor(win.x, win.w), h = win.y + MINH <= fl - M ? Math.min(win.h, fl - win.y) : win.h;
+      return { x: win.x, y: win.y, w: win.min ? Math.min(win.w, 340) : win.w, h: win.min ? null : h };
+    }
+    const w = win.min ? Math.min(340, dw) : m === "half" ? Math.round((W - 3 * M) / 2) : dw;
+    const x = m === "left" ? M : W - M - w;
+    return { x, y: M, w, h: win.min ? null : floor(x, w) - M };
   }
   function applyWin() {
     if (!area) return;
-    const a = area(), on = wide() && !!a, m = on ? win.mode : "right";
-    for (const k of MODES) host.classList.toggle("np-w-" + k, m === k);
+    const a = area(), on = wide() && !!a && !panel.hidden;
+    if (a && watched !== a && "ResizeObserver" in window) { watched = a; new ResizeObserver(() => { if (!panel.hidden) applyWin(); }).observe(a); }
+    const m = on ? win.mode : "";
+    panel.dataset.win = m;
     panel.classList.toggle("np-max", m === "max");
-    panel.classList.toggle("np-float", m === "float");
     panel.classList.toggle("np-min", on && !!win.min && m !== "max");
     const st = panel.style;
-    st.left = st.top = st.width = st.height = st.right = "";
+    for (const p of ["left", "top", "width", "height"]) st[p] = "";
+    for (const v of ["--wb-npr", "--wb-hintx", "--wb-hintw"]) host.style.removeProperty(v);
+    geo = null;
     if (!on) return;
-    const off = a.offsetLeft;
-    if (m === "float") { fit(a); st.left = off + win.x + "px"; st.top = win.y + "px"; st.width = win.w + "px"; if (!win.min) st.height = win.h + "px"; }
-    else if (m === "left") st.left = off + 42 + "px";
-    else if (m === "max") st.left = off + 14 + "px";
+    const g = place(a); geo = g;
+    st.left = a.offsetLeft + g.x + "px"; st.top = a.offsetTop + g.y + "px"; st.width = g.w + "px"; if (g.h != null) st.height = g.h + "px";
+    // zoom, page arrows and the empty-board hint move to the open part of the board
+    const W = a.clientWidth;
+    if (m === "right" || m === "half") { host.style.setProperty("--wb-npr", W - g.x + 12 + "px"); host.style.setProperty("--wb-hintx", g.x / 2 + "px"); host.style.setProperty("--wb-hintw", g.x * 0.9 + "px"); }
+    if (m === "left" && !win.min) { host.style.setProperty("--wb-hintx", (g.x + g.w + W) / 2 + "px"); host.style.setProperty("--wb-hintw", (W - g.x - g.w) * 0.9 + "px"); }
   }
   function setWin(patch) { Object.assign(win, patch); saveWin(); paint(); }
   addEventListener("resize", () => { if (panel.isConnected && !panel.hidden) applyWin(); });
@@ -196,54 +216,79 @@ export function notesPanel({ host, panel, button, get, set, key, course, area })
     e.preventDefault(); setWin({ min: !win.min });
   });
   panel.addEventListener("click", e => {
+    // tapping the title of the shrunk bar opens it back up
+    if (win.min && wide() && e.target.closest(".np-h .np-t")) { e.stopPropagation(); setWin({ min: false }); return; }
     const w = e.target.closest("[data-win]"); if (!w) return;
     e.stopPropagation();
-    const a = area && area();
+    const a = area && area(); if (!a) return;
     if (w.dataset.win === "min") setWin({ min: !win.min });
-    if (w.dataset.win === "float") { const r = panel.getBoundingClientRect(), ar = a.getBoundingClientRect(); setWin({ mode: "float", min: false, w: 420, h: Math.min(560, a.clientHeight - 40), x: r.right - ar.left - 420 - 30, y: r.top - ar.top + 24 }); }
-    if (w.dataset.win === "dock") setWin({ mode: "right" });
+    if (w.dataset.win === "float") { const W = a.clientWidth, H = a.clientHeight, h = Math.min(560, H - 2 * M - 40); setWin({ mode: "float", min: false, w: 420, h, x: W - 420 - 5 * M, y: M + 30 }); }
+    if (w.dataset.win === "dock") setWin({ mode: "right", min: false });
     if (w.dataset.win === "max") setWin({ mode: "max", prev: win.mode, min: false });
     if (w.dataset.win === "restore") setWin({ mode: win.prev && win.prev !== "max" ? win.prev : "right" });
   }, true);
 
-  // drag the header to move it; drop on a box to dock it there. Drag the corner to resize a float.
+  // drag the top bar to move it. Push it against the left, right or top edge of the board to dock it
+  // there (left, right, half); let go anywhere else and it floats. Edges resize it.
+  const EDGE = 44;
   panel.addEventListener("pointerdown", e => {
     if (!wide() || e.button !== 0) return;
-    const a = area(); if (!a) return;
-    if (e.target.closest(".np-rz") && win.mode === "float") { resize(e, a); return; }
+    const a = area(); if (!a || !geo) return;
+    const edge = e.target.closest(".np-e");
+    if (edge) { resize(e, a, edge.dataset.e); return; }
     if (!e.target.closest(".np-h") || e.target.closest("button,a,input") || isMax()) return;
     const ar = a.getBoundingClientRect(), r = panel.getBoundingClientRect();
-    const fw = win.mode === "float" ? r.width : Math.min(420, r.width), fh = win.mode === "float" ? (win.h || r.height) : Math.min(560, r.height);
-    const gx = Math.min(e.clientX - r.left, fw - 60), gy = e.clientY - r.top;
+    const fw = win.mode === "float" ? win.w : Math.min(420, geo.w), fh = win.mode === "float" ? win.h : Math.min(560, a.clientHeight - 2 * M - 40);
+    const gx = Math.min(e.clientX - r.left, fw - 80), gy = e.clientY - r.top;
+    const was = { ...win };
     let moved = false, zones = null, zone = null;
     const move = ev => {
       if (!moved) {
         if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 6) return;
         moved = true; panel.classList.add("np-dragging");
         zones = document.createElement("div"); zones.className = "np-zones";
-        zones.style.left = a.offsetLeft + "px"; zones.style.width = a.clientWidth + "px";
-        zones.innerHTML = `<div data-z="left"><span>Dock left</span></div><div data-z="half"><span>Half and half</span></div><div data-z="right"><span>Dock right</span></div>`;
+        zones.style.cssText = `left:${a.offsetLeft}px;top:${a.offsetTop}px;width:${a.clientWidth}px;height:${a.clientHeight}px`;
+        zones.innerHTML = `<div data-z="left"><span>Dock left</span></div><div data-z="half"><span>Half and half</span></div><div data-z="right"><span>Dock right</span></div><p>Push it to an edge to dock it. Let go anywhere else and it floats.</p>`;
         panel.parentElement.appendChild(zones);
-        win.mode = "float"; win.w = fw; win.h = fh;
+        Object.assign(win, { mode: "float", w: fw, h: fh });
       }
-      win.x = ev.clientX - ar.left - gx; win.y = ev.clientY - ar.top - gy;
-      zone = null;
-      for (const z of zones.children) { const b = z.getBoundingClientRect(); const hit = ev.clientX >= b.left && ev.clientX <= b.right && ev.clientY >= b.top && ev.clientY <= b.bottom; z.classList.toggle("on", hit); if (hit) zone = z.dataset.z; }
+      const px = ev.clientX - ar.left, py = ev.clientY - ar.top;
+      zone = px < EDGE ? "left" : px > a.clientWidth - EDGE ? "right" : py < EDGE ? "half" : null;
+      for (const z of zones.querySelectorAll("[data-z]")) z.classList.toggle("on", z.dataset.z === zone);
+      zones.classList.toggle("near", !!zone);
+      win.x = px - gx; win.y = py - gy;
       applyWin();
     };
-    const up = () => {
+    const up = ev => {
       removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up);
       if (!moved) return;
       panel.classList.remove("np-dragging"); zones.remove();
+      if (ev.type === "pointercancel") { win = was; applyWin(); return; }
       setWin(zone ? { mode: zone } : { mode: "float" });
     };
     addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
     e.preventDefault();
   });
-  function resize(e, a) {
-    const w0 = win.w, h0 = win.h;
-    const move = ev => { win.w = w0 + ev.clientX - e.clientX; win.h = h0 + ev.clientY - e.clientY; win.min = false; applyWin(); };
-    const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); fit(a); saveWin(); };
+  function resize(e, a, edge) {
+    const g0 = { ...geo }, m = win.mode;
+    if (m === "float") Object.assign(win, { x: g0.x, y: g0.y, w: g0.w, h: g0.h });
+    panel.classList.add("np-sizing");
+    const move = ev => {
+      const dx = ev.clientX - e.clientX, dy = ev.clientY - e.clientY;
+      if (m === "float") {
+        if (edge.includes("e")) win.w = g0.w + dx;
+        if (edge.includes("w")) { const w = Math.max(MINW, g0.w - dx); win.x = g0.x + g0.w - w; win.w = w; }
+        if (edge.includes("s")) win.h = g0.h + dy;
+      } else if (m === "left") win.dw = g0.w + dx;
+      else { win.dw = g0.w - dx; win.mode = "right"; }
+      applyWin();
+    };
+    const up = () => {
+      removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up);
+      panel.classList.remove("np-sizing");
+      if (geo && win.mode !== "float") win.dw = geo.w;
+      saveWin(); paint();
+    };
     addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
     e.preventDefault();
   }
@@ -258,7 +303,7 @@ export function notesPanel({ host, panel, button, get, set, key, course, area })
     const doc = !list && st.doc && notes.docs.find(d => d.id === st.doc);
     const close = winButtons() + `<button class="icon-btn" data-np="close" aria-label="Close notes" title="Close">${svg("x")}</button>`;
     const grab = `<div class="np-grab" data-np="grab" aria-hidden="true"></div>`, grip = area ? `<span class="np-grip" aria-hidden="true"></span>` : "";
-    const rz = area ? `<span class="np-rz" aria-hidden="true" title="Drag to resize"></span>` : "";
+    const rz = area ? ["w", "e", "s", "sw", "se"].map(k => `<span class="np-e np-e-${k}" data-e="${k}" aria-hidden="true"></span>`).join("") : "";
     applyWin();
     panel.classList.toggle("np-paper", !!doc);
     if (doc) {

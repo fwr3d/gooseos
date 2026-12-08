@@ -249,16 +249,16 @@
 .wb-cell-in{position:absolute;z-index:3;box-sizing:border-box;margin:0;padding:0 6px;border:2px solid var(--accent);border-radius:6px;background:var(--panel);outline:none;font-family:var(--f-ui);line-height:1;user-select:text;-webkit-user-select:text}
 
 /* notes float over the board on a wide screen instead of taking a column, so the board keeps its
-   width. The card stops above the tools so they never collide, and zoom and the page arrows move
-   to the top, left of the card. */
-.wb.ak{--wb-npw:clamp(380px,32vw,500px)}
+   width. notes-panel.js places the card (docked right or left, half, floating, minimized or maximized)
+   by measuring the board, and sets --wb-npr (how far from the right edge zoom and the page arrows
+   sit so they clear the card) and --wb-hintx/--wb-hintw (where the empty-board hint centers). */
 @media (min-width:900px){
   .wb.ak .wb-split{position:relative}
-  .wb.ak .wb-split>.np{position:absolute;top:14px;right:42px;bottom:178px;width:var(--wb-npw);z-index:6;margin:0}
-  .np-open.wb.ak .wb-pnav{top:16px;bottom:auto;right:calc(var(--wb-npw) + 42px)}
-  .np-open.wb.ak .wb-zoom{top:16px;bottom:auto;left:auto;right:calc(var(--wb-npw) + 42px)}
-  .np-open.wb.ak .wb-pnav:not([hidden])~.wb-zoom{right:calc(var(--wb-npw) + 186px)}
-  .np-open.wb.ak .wb-hint{left:calc((100% - var(--wb-npw) - 28px) / 2);width:calc(90% - var(--wb-npw))}
+  .wb.ak .wb-split>.np{position:absolute;z-index:6;margin:0}
+  .np-open.wb.ak .wb-pnav{top:16px;bottom:auto;right:var(--wb-npr,16px)}
+  .np-open.wb.ak .wb-zoom{top:16px;bottom:auto;left:auto;right:var(--wb-npr,16px)}
+  .np-open.wb.ak .wb-pnav:not([hidden])~.wb-zoom{right:calc(var(--wb-npr,16px) + 144px)}
+  .np-open.wb.ak .wb-hint{left:var(--wb-hintx,50%);width:var(--wb-hintw,90%)}
 }
 /* a narrow board: the tools need the whole bottom row, so zoom and the page arrows move up top */
 .wb.ak .wb-stage{container:wbstage/inline-size}
@@ -268,17 +268,3 @@
   .wb.ak .wb-pnav:not([hidden])~.wb-zoom{right:160px}
 }
 @container wbstage (max-width:560px){.wb.ak .wb-zoom{display:none}}
-
-/* the notes panel's window modes (see notes-panel.js): left, half, float, max */
-@media (min-width:900px){
-  .wb.ak.np-w-half{--wb-npw:calc(50% - 60px)}
-  .wb.ak.np-w-left .wb-split>.np{right:auto}
-  .wb.ak.np-w-float .wb-split>.np{right:auto;bottom:auto}
-  .wb.ak.np-w-max .wb-split>.np{right:14px;top:14px;bottom:14px;width:auto}
-  /* left or floating: zoom and the page arrows go back to the top right corner of the board */
-  .np-open.wb.ak:is(.np-w-left,.np-w-float) .wb-pnav{right:16px}
-  .np-open.wb.ak:is(.np-w-left,.np-w-float) .wb-zoom{right:16px}
-  .np-open.wb.ak:is(.np-w-left,.np-w-float) .wb-pnav:not([hidden])~.wb-zoom{right:160px}
-  .np-open.wb.ak.np-w-left .wb-hint{left:calc(50% + (var(--wb-npw) + 28px) / 2)}
-  .np-open.wb.ak.np-w-float .wb-hint{left:50%;width:90%}
-}
