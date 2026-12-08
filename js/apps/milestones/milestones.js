@@ -11,6 +11,7 @@
 //   (Older plans may have one step per question, ref "q:<doc id>:<key>"; those get folded into the shared step.)
 //   A step that sat on a Schedule break and was moved has offBreak: "<break name>"; one you dated yourself has pinned: true and isn't moved.
 //   A step moved to a free evening (missed, or a crowded night) has movedFrom (its old date) and movedAt.
+//   Non-exam plans have a cockpit (cockpit.js) that adds: checklist: [{ id, t, done }], words: { goal, log: [{ t, n }] }, sources: { need, list: [{ id, t }] }.
 // Each unfinished step is shared with Reminders and Today through agenda().
 import * as store from "../../store.js";
 import { svg } from "../../icons.js";
@@ -30,6 +31,7 @@ import { appIcon } from "../../icons.js";
 import { openPractice, marksOf } from "./practice.js";
 import { openPrompts, promptContext, defaultPrompt } from "./prompts.js";
 import { syllabusOf, syllabusBlock, loadSyllabi } from "../prompts/syllabi.js";
+import { hasCockpit, topRow, tiles, cards, applyForm } from "./cockpit.js";
 
 const tplLabel = m => m.templateName || TEMPLATES[m.template]?.label || "Custom";
 
@@ -162,6 +164,7 @@ export async function complete(key) {
 let ctx0, root;
 const $ = s => root.querySelector(s);
 let current = null;   // open milestone id, or null for the list
+let formQ = Promise.resolve();   // cockpit form saves, in order
 
 const courseTag = c => c ? `<span class="ms-ctag"><i style="background:${courseColor(c)}"></i>${esc(c)}</span>` : "";
 function card(m) {
@@ -247,6 +250,8 @@ async function renderDetail(id) {
       <span class="ms-tools">${tool("rename", "pencilLine", "Rename")}${tool("date", "calendar", "Change date")}${tool("est", "clock", "How long it takes")}${tool("rmstep", "trash2", "Remove step")}</span>
     </div>`;
   };
+  const ck = hasCockpit(m), view = ck && !addOpen && localStorage.getItem("ms-view") !== "list" ? "tiles" : "list";
+  const nx = nextStep(m);
   const keepTop = $("#ms-main").scrollTop;
   const leftMin = m.steps.filter(s => !s.done).reduce((n, s) => n + (s.estMin || 45), 0);
   const dlId = m.deadlineKey ? m.deadlineKey.replace(/^deadlines:/, "") : "";
@@ -286,12 +291,15 @@ async function renderDetail(id) {
     ${banner}
     ${m.deadlineDone && p.d < p.n ? `<div class="ms-banner"><span class="grow"><b>You checked off the deadline</b><span>The steps left won't remind you anymore.</span></span><button class="ms-ob sm" data-act="finish">Mark all done</button></div>` : ""}
     ${m.template === "exam" ? `<div id="ms-need" hidden></div>` : ""}
-      <div class="ms-slab">${kLabel("Steps", "skips Fri and Sat")}</div>
-      <div class="ms-list ${addOpen ? "adding" : ""}" id="ms-steps">
+    ${ck ? topRow(m, now, nx) : ""}
+      <div class="ms-slab${ck ? " mc-slab" : ""}">${kLabel("Steps", "skips Fri and Sat")}${ck ? `<span class="ws-seg mc-view" role="group" aria-label="Show steps as"><button data-act="view-tiles" aria-selected="${view === "tiles"}">Tiles</button><button data-act="view-list" aria-selected="${view === "list"}">List</button></span>` : ""}</div>
+      ${view === "tiles" ? tiles(sorted, now, nx, sel) : ""}
+      <div class="ms-list ${addOpen ? "adding" : ""}" id="ms-steps"${view === "tiles" ? " hidden" : ""}>
         ${shown.map(stepRow).join("")}
         ${hiddenN ? `<button class="ms-morerow" data-act="more-steps">${svg("ellipsis")}${hiddenN} more step${hiddenN === 1 ? "" : "s"}</button>` : expanded && sorted.length > 6 ? `<button class="ms-morerow" data-act="more-steps">${svg("chevronDown", "up")}Show fewer</button>` : ""}
         <form class="ms-addstep" id="ms-addstep" autocomplete="off">${svg("plus")}<input placeholder="Add a step…" aria-label="Add a step"><button class="ms-ob sm" type="submit">Add</button></form>
       </div>
+      ${ck ? cards(m, now) : ""}
     </div><aside class="ms-ws" id="ms-ws" aria-label="Workspace"></aside></div>
     <div class="ms-drophint" id="ms-drophint" aria-hidden="true"></div>`;
   $("#ms-main").scrollTop = keepTop;
@@ -511,7 +519,7 @@ function reviewToast(id, list) {
 /** For the doc editor: builds the prompt for a guide or practice questions on this step. */
 const promptFor = sid => kind => defaultPrompt(promptContext(ws.m, sid ? ws.m.steps.find(s => s.id === sid) : null, ws.docs, ws.att), kind);
 function markSel() {
-  root.querySelectorAll(".ms-step").forEach(r => r.classList.toggle("sel", r.dataset.sid === sel));
+  root.querySelectorAll(".ms-step,.mc-tile[data-sid]").forEach(r => r.classList.toggle("sel", r.dataset.sid === sel));
 }
 function selectStep(sid, { scroll = true } = {}) {
   sel = sid; markSel(); drawWorkspace();
@@ -999,6 +1007,15 @@ async function mount(el, ctx) {
     if (act === "ws-practice" && doc) { practice(id, doc); return; }
     if (act === "ws-practice-shaky" && doc) { practice(id, doc, { only: marksShakyKeys(doc) }); return; }
     if (act === "more-steps") { expanded = !expanded; renderDetail(id); return; }
+    if (act === "view-tiles" || act === "view-list") { localStorage.setItem("ms-view", act === "view-list" ? "list" : "tiles"); renderDetail(id); return; }
+    if (act === "tile-add") { localStorage.setItem("ms-view", "list"); addOpen = true; renderDetail(id); return; }
+    if (act === "pick-step" && sid) { selectStep(sid); return; }
+    if (act === "rb-toggle" || act === "rb-rm" || act === "src-rm") {
+      const rid = e.target.closest("[data-rid]")?.dataset.rid; if (!rid) return;
+      await update(id, m => act === "src-rm" ? { ...m, sources: { ...m.sources, list: (m.sources?.list || []).filter(x => x.id !== rid) } }
+        : { ...m, checklist: act === "rb-rm" ? (m.checklist || []).filter(x => x.id !== rid) : (m.checklist || []).map(x => x.id === rid ? { ...x, done: !x.done } : x) });
+      renderDetail(id); return;
+    }
     if (act === "add-open") { addOpen = true; renderDetail(id); return; }
     if (act === "fmore") { e.target.closest(".ms-frow").classList.toggle("tools-on"); return; }
     if (act === "ws-note") {
@@ -1111,6 +1128,9 @@ async function mount(el, ctx) {
     if (e.target.id === "ms-fpick") {
       const list = [...e.target.files]; e.target.value = "";
       addFiles(list, sel);
+    } else if (e.target.dataset.field === "src-need") {
+      const need = Math.max(0, Math.min(50, Math.round(+e.target.value || 0)));
+      await update(id, m => ({ ...m, sources: { list: [], ...(m.sources || {}), need } })); renderDetail(id);
     } else if (e.target.dataset.act === "fstep") {
       await files.update(e.target.closest("[data-fid]").dataset.fid, { owner: ownerOf(id, e.target.value) }); renderDetail(id);
     }
@@ -1118,8 +1138,29 @@ async function mount(el, ctx) {
   wireDrop();
   $("#ms-main").addEventListener("keydown", e => {
     if (e.key === "Enter" && e.target.classList.contains("ws-file")) { e.preventDefault(); e.target.querySelector("input").click(); }
+    // Enter adds a checklist line; Shift+Enter (or pasting) puts several in at once
+    if (e.key === "Enter" && !e.shiftKey && e.target.matches(".mc-form textarea")) { e.preventDefault(); e.target.form.requestSubmit(); }
+    if ((e.key === "Enter" || e.key === " ") && e.target.matches(".mc-tile[data-sid]")) { e.preventDefault(); const sid = e.target.dataset.sid; selectStep(sel === sid ? null : sid); }
   });
   $("#ms-main").addEventListener("submit", async e => {
+    const form = e.target.dataset.form;
+    if (form && current) {
+      e.preventDefault();
+      // clear the box right away, so anything typed while it saves starts a new line
+      const field = e.target.querySelector("input,textarea"), value = field.value, id = current;
+      field.value = "";
+      // one save at a time, so two quick Enters don't overwrite each other
+      formQ = formQ.then(async () => {
+        const raw = await store.get(APP, id); if (!raw) return;
+        const next = applyForm({ id, ...raw }, form, value);
+        if (!next) { field.focus(); return; }
+        await save(next); await renderDetail(id);
+        const typing = field.isConnected ? "" : field.value;   // typed into the old box while it saved
+        const box = root.querySelector(`[data-form="${form === "words-goal" ? "words" : form}"] :is(input,textarea)`);
+        if (box && !box.value) { box.value = typing; box.focus({ preventScroll: true }); }
+      }).catch(() => {});
+      return;
+    }
     if (e.target.id !== "ms-addstep" || !current) return;
     e.preventDefault();
     const inp = e.target.querySelector("input"), title = inp.value.trim(); if (!title) return;
