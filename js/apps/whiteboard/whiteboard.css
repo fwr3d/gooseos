@@ -247,3 +247,24 @@
 .wb-lockb{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;flex:none;border:0;border-radius:99px;background:var(--k-chip,var(--accent-soft));color:var(--k-ink,var(--ink));font:500 12.5px var(--k-sans,var(--f-ui));cursor:pointer}
 .wb-lockb .ic{width:15px;height:15px}
 .wb-cell-in{position:absolute;z-index:3;box-sizing:border-box;margin:0;padding:0 6px;border:2px solid var(--accent);border-radius:6px;background:var(--panel);outline:none;font-family:var(--f-ui);line-height:1;user-select:text;-webkit-user-select:text}
+
+/* notes float over the board on a wide screen instead of taking a column, so the board keeps its
+   width. The card stops above the tools so they never collide, and zoom and the page arrows move
+   to the top, left of the card. */
+.wb.ak{--wb-npw:clamp(380px,32vw,500px)}
+@media (min-width:900px){
+  .wb.ak .wb-split{position:relative}
+  .wb.ak .wb-split>.np{position:absolute;top:14px;right:42px;bottom:178px;width:var(--wb-npw);z-index:6;margin:0}
+  .np-open.wb.ak .wb-pnav{top:16px;bottom:auto;right:calc(var(--wb-npw) + 42px)}
+  .np-open.wb.ak .wb-zoom{top:16px;bottom:auto;left:auto;right:calc(var(--wb-npw) + 42px)}
+  .np-open.wb.ak .wb-pnav:not([hidden])~.wb-zoom{right:calc(var(--wb-npw) + 186px)}
+  .np-open.wb.ak .wb-hint{left:calc((100% - var(--wb-npw) - 28px) / 2);width:calc(90% - var(--wb-npw))}
+}
+/* a narrow board: the tools need the whole bottom row, so zoom and the page arrows move up top */
+.wb.ak .wb-stage{container:wbstage/inline-size}
+@container wbstage (max-width:900px){
+  .wb.ak .wb-pnav{top:16px;bottom:auto}
+  .wb.ak .wb-zoom{top:16px;bottom:auto;left:auto;right:16px}
+  .wb.ak .wb-pnav:not([hidden])~.wb-zoom{right:160px}
+}
+@container wbstage (max-width:560px){.wb.ak .wb-zoom{display:none}}
