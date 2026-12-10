@@ -499,9 +499,22 @@ async function syncQuestionReview(id, doc) {
   });
   return out;
 }
-/** Older plans: fold one-review-per-question steps into the shared step. */
+/** Marks changed somewhere else (the notes panel on the Whiteboard or PDF): keep that doc's review step in step. */
+export async function questionsMarked(doc) {
+  const mid = String((doc && doc.owner) || "").split(":")[1];
+  if (!mid || !(await store.get(APP, mid))) return null;
+  return syncQuestionReview(mid, doc);
+}
+/** Older plans: fold one-review-per-question steps into the shared step. Also catches a review step whose
+ *  questions no longer match the doc's marks (marked on another device, or before this was kept in step).
+ *  A missing review step isn't made here: you may have removed it on purpose. */
 async function foldQuestionReviews(id, m, docs) {
   const ids = new Set(m.steps.filter(s => !s.done && s.kind === "again" && /^q:/.test(s.ref || "")).map(s => s.ref.split(":")[1]));
+  for (const d of docs) {
+    if (d.kind !== "questions") continue;
+    const cur = m.steps.find(s => s.ref === `qs:${d.id}` && !s.done), keys = marksShakyKeys(d);
+    if (cur && [...(cur.keys || [])].sort().join("\n") !== [...keys].sort().join("\n")) ids.add(d.id);
+  }
   let did = false;
   for (const x of ids) { const d = docs.find(y => y.id === x); if (d) { await syncQuestionReview(id, d); did = true; } }
   return did;

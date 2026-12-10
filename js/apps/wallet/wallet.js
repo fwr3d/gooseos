@@ -288,7 +288,7 @@ function renderBudget(st) {
     <div class="wl-month">
       <div class="wl-sub"><span><b class="wl-left">${left < 0 ? `${whole(left)} over` : `${whole(left)} left`}</b> of ${whole(monthCap)}${base.partial ? " (since you started)" : ""}</span></div>
       <span class="wl-mbar"><i style="width:${monthCap > 0 ? Math.min(100, Math.max(0, Math.round((base.cents - left) / base.cents * 100))) : 100}%"></i><b style="left:${todayPct}%"></b></span>
-      <div class="wl-sub"><span>Spent ${whole(Math.max(0, base.cents - left))}</span><span>${daysLeft} day${daysLeft === 1 ? "" : "s"} left in ${periodName(per, s.payday)}</span></div>
+      <div class="wl-sub"><span>Spent ${whole(Math.max(0, base.cents - left - (st.reserved || 0)))}</span><span>${daysLeft} day${daysLeft === 1 ? "" : "s"} left in ${periodName(per, s.payday)}</span></div>
       ${st.reserved ? `<span class="wl-hold"><i></i>Holding <b>${money(st.reserved)}</b> for ${st.held.length === 1 ? esc(st.held[0].title) : `${st.held.length} dues`}</span>` : ""}
     </div></section>
 

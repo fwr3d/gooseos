@@ -278,7 +278,7 @@ function rampSvg(level) {
 }
 
 function itemRow(item, n, now) {
-  const sub = n.snoozed ? `Snoozed until ${dayOf(n.at, now).toLowerCase()} · due ${dueLabel(item.due)}` : `${STEP_TEXT[n.id] || "Reminder"} · due ${dueLabel(item.due)}`;
+  const sub = n.snoozed ? `Snoozed until ${dayOf(n.at, now).toLowerCase()} · due ${dueLabel(item.due)}` : `${STEP_TEXT[n.id] || (/^late/.test(n.id || "") ? "Nudge if still not done" : "Reminder")} · due ${dueLabel(item.due)}`;
   return `<div class="rm-row" data-key="${esc(item.key)}">
     <button class="ap-check" data-act="done" aria-label="Mark done">${svg("check")}</button>
     <span class="rm-when"><b>${timeOf(n.at)}</b><span>${esc(dayOf(n.at, now))}</span></span>

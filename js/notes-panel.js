@@ -370,6 +370,8 @@ export function notesPanel({ host, panel, button, get, set, key, course, area })
         return `<div class="np-g"><h5><span class="np-gic">${appIcon("milestones", { ring })}</span><span class="np-gt">${esc(m.title)}</span><small>${esc([only ? "" : m.course, m.due ? shortDate(m.due) : ""].filter(Boolean).join(" · "))}</small></h5>${l.map(row).join("")}</div>`;
       }).join("") : `<p class="np-empty">${empty}</p>`}${quick}${swap}</div>${rz}`;
   }
+  // shaky or no-idea marks keep the milestone's "Review N questions you missed" step in step, the way practice in Milestones does
+  const reviewStep = doc => import("./apps/milestones/milestones.js").then(m => m.questionsMarked(doc)).catch(e => console.error(e));
   async function toggle() { await set({ ref: !(get() || {}).ref }); paint(); }
   panel.addEventListener("click", async e => {
     const d = e.target.closest("[data-doc]"), a = e.target.closest("[data-np]");
@@ -381,13 +383,14 @@ export function notesPanel({ host, panel, button, get, set, key, course, area })
       const doc = notes && notes.docs.find(x => x.id === shownDoc); if (!doc) return;
       const marks = { ...(doc.marks || {}) };
       if (marks[mk.dataset.key] === mk.dataset.mark) delete marks[mk.dataset.key]; else marks[mk.dataset.key] = mk.dataset.mark;
-      doc.marks = marks; await saveMarks(doc.id, marks); paint(); return;
+      doc.marks = marks; await saveMarks(doc.id, marks); paint();
+      reviewStep(doc); return;
     }
     if (a && a.dataset.np === "toc") { const nav = panel.querySelector(".np-toc"); drawToc(nav.hidden); return; }
     if (a && a.dataset.np === "answers") { showAll = !showAll; if (!showAll) revealed = new Set(); paint(); return; }
     if (a && a.dataset.np === "practice") {
       const doc = notes && notes.docs.find(x => x.id === shownDoc);
-      if (doc) { const { openPractice } = await import("./apps/milestones/practice.js"); openPractice(doc, { onClose: () => { notes = null; paint(); } }); }
+      if (doc) { const { openPractice } = await import("./apps/milestones/practice.js"); openPractice(doc, { onClose: () => { notes = null; paint(); reviewStep(doc); } }); }
       return;
     }
     if (d) { list = false; await set({ doc: d.dataset.doc }); await paint(); const b = panel.querySelector(".np-b"); if (b) b.scrollTop = 0; return; }
