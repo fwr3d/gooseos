@@ -31,7 +31,8 @@ function fold(line) {
   return out.join("\r\n ");
 }
 function trigger(min) {
-  const m = Math.max(1, Math.round(min));
+  const m = Math.max(0, Math.round(min));
+  if (!m) return "PT0S";   // at the start time
   if (m % 1440 === 0) return `-P${m / 1440}D`;
   if (m % 60 === 0) return `-PT${m / 60}H`;
   return `-PT${m}M`;
@@ -48,7 +49,7 @@ function buildICS(items, { now = Date.now(), origin = "" } = {}) {
       `SUMMARY:${text(title)}`, `DESCRIPTION:${text(it.kind === "exam" ? "Exam, from GooseOS" : "Due, from GooseOS")}`);
     if (origin && it.open) lines.push(`URL:${origin}/${String(it.open).replace(/[\r\n]/g, "")}`);
     for (const min of (Array.isArray(it.alarms) ? it.alarms : []).slice(0, 6)) {
-      if (!Number.isFinite(min) || min <= 0) continue;
+      if (!Number.isFinite(min) || min < 0) continue;
       lines.push("BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${text(title)}`, `TRIGGER:${trigger(min)}`, "END:VALARM");
     }
     lines.push("END:VEVENT");

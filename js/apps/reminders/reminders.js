@@ -66,6 +66,8 @@ export function stepsFor(item, settings, now = Date.now()) {
       if (due - m.getTime() >= 2 * H) out.push({ id, at: m.getTime() });
     } else out.push({ id, at: due - OFFSETS[id] });
   }
+  // a step (a study session, a piece of a project) is something you sit down and do: ping when it starts
+  if (item.kind === "step") out.push({ id: "start", at: due });
   if (item.kind === "deadline" || item.kind === "step") {
     for (let t = due + LATE_EVERY, n = 1; t <= Math.min(now, due + LATE_FOR); t += LATE_EVERY, n++) out.push({ id: `late${n}`, at: t, late: true });
   }
@@ -82,6 +84,7 @@ function inQuiet(settings, t) {
 function whenText(item, now) {
   const left = item.due - now;
   if (item.kind === "ping") return "";
+  if (item.kind === "step" && left <= 0 && left > -15 * 60e3) return `Time to start${item.estMin ? ` · about ${item.estMin} min` : ""}`;
   if (left < 0) return `Overdue by ${ago(-left)} · was due ${dueLabel(item.due)}`;
   if (left < H) return `Due in ${Math.max(1, Math.round(left / 60000))} min`;
   if (left < D) return `Due in ${Math.round(left / H)} hours · ${dueLabel(item.due)}`;
@@ -108,7 +111,8 @@ async function tick() {
       if (!steps.length) continue;
       const sent = new Set(st.sent || []);
       // steps that were already past when the item showed up (you just added it) never buzz
-      const early = steps.filter(s => s.at < (st.seen || 0) && !sent.has(s.id));
+      // a start ping over 2 hours old is skipped too: by then the "still not done" nudge has taken over
+      const early = steps.filter(s => (s.at < (st.seen || 0) || (s.id === "start" && s.at < now - LATE_EVERY)) && !sent.has(s.id));
       if (early.length) { early.forEach(s => sent.add(s.id)); await store.put(APP, item.key, { ...st, sent: [...sent] }); }
       let todo = steps.filter(s => !sent.has(s.id));
       const snoozeDue = st.snoozedUntil && st.snoozedUntil <= now && !st.snoozeFired;
@@ -245,7 +249,7 @@ function dayOf(t, now) {
   if (days > 1 && days < 7) return new Date(t).toLocaleDateString(undefined, { weekday: "short" });
   return new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
-const STEP_TEXT = { "3d": "3 days before", "1d": "1 day before", morning: "Morning of", "6h": "6 hours before", "3h": "3 hours before", "1h": "1 hour before", "30m": "30 min before" };
+const STEP_TEXT = { "3d": "3 days before", "1d": "1 day before", morning: "Morning of", "6h": "6 hours before", "3h": "3 hours before", "1h": "1 hour before", "30m": "30 min before", start: "Time to start" };
 let lists0 = [];
 function dotFor(item) {
   if (item.course) return courseColor(item.course);
@@ -342,7 +346,7 @@ async function renderNow() {
   $("#rm-side").innerHTML = `<section class="ak-card rm-howc">${kLabel("How hard to nag")}
       <div class="rm-seg" role="group" aria-label="How hard to nag">${["chill", "normal", "relentless"].map(k => `<button data-int="${k}" aria-pressed="${settings.intensity === k}">${k[0].toUpperCase() + k.slice(1)}</button>`).join("")}</div>
       ${rampSvg(settings.intensity)}
-      <span class="rm-hint">Project steps and to-dos get 1 day before and the morning of.</span>
+      <span class="rm-hint">Study sessions and project steps get 1 day before, the morning of, and a ping when they start. To-dos get 1 day before and the morning of.</span>
       ${byListHtml}
       <span class="rm-hr"></span>
       <div class="rm-quiet"><span class="rm-qh">${svg("moon")}Quiet hours</span>

@@ -10,7 +10,7 @@ import * as sync from "./sync.js";
 import * as agenda from "./agenda.js";
 
 const APP = "feed";
-// minutes before the due time, per "How hard to nag" setting in Reminders
+// minutes before the due time, per "How hard to nag" setting in Reminders (steps: 1 day before and when they start)
 const ALARMS = { chill: [1440, 60], normal: [4320, 1440, 180, 60], relentless: [4320, 1440, 360, 180, 60, 30] };
 
 export const getLink = () => store.get(APP, "link");
@@ -28,7 +28,7 @@ async function snapshot() {
   return (await agenda.list())
     .filter(i => i.due && !i.done && i.kind !== "ping" && !skip.has(i.list))
     .map(i => ({ key: i.key, title: i.title || "", due: i.due, course: i.course || "", kind: i.kind, open: i.open,
-      alarms: (byList[i.list] || rm.intensity) === "off" ? [] : i.kind === "deadline" || i.kind === "exam" ? rampFor(i) : [1440] }));
+      alarms: (byList[i.list] || rm.intensity) === "off" ? [] : i.kind === "deadline" || i.kind === "exam" ? rampFor(i) : i.kind === "step" ? [1440, 0] : [1440] }));
 }
 
 /** Save the agenda copy if it changed. Does nothing until a link exists. */
