@@ -468,7 +468,7 @@ function editWeights(course, g, settings) {
   const { f, close } = sheet(`<h2>${esc(course.code)} grading</h2>
     <span class="note">${course.own ? "" : "Saved on the class, same place the Syllabus Scanner puts them. "}Leave empty to grade on total points.</span>
     <div class="gr-wrows">${(ws.length ? ws : [{ label: "", pct: "" }]).map(row).join("")}</div>
-    <div class="gr-wfoot"><button type="button" class="link-btn" data-act="addw">+ Add category</button><span class="note" id="gr-wsum"></span></div>
+    <div class="gr-wfoot"><button type="button" class="ak-ghost sm" data-act="addw">${svg("plus")}Add category</button><span class="note" id="gr-wsum"></span></div>
     <label>Letter cutoffs (lowest percent for each)</label>
     <div class="gr-cuts">${LETTERS.map(L => `<label>${L}<input class="field" name="cut${L}" inputmode="decimal" value="${pts(cut[L])}"></label>`).join("")}</div>
     <div class="acts">${course.own ? `<button type="button" class="pill-btn danger" data-act="delclass">Delete class</button>` : "<span></span>"}

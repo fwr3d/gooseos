@@ -70,7 +70,7 @@ export function openCreator(root, { edit = null, prefill = null, onSave, onDelet
     <button type="button" class="tc-add" id="tc-add">${svg("plus")}Add a step</button>
     <label>If it were due in 2 weeks<div class="ms-preview" id="tc-preview"></div></label>
     <span class="ap-err" id="tc-err"></span>
-    <div class="acts">${edit ? `<button type="button" class="pill-btn secondary" id="tc-del" style="color:var(--bad)">Delete</button>` : "<span></span>"}
+    <div class="acts">${edit ? `<button type="button" class="pill-btn danger" id="tc-del">Delete</button>` : "<span></span>"}
       <span style="display:flex;gap:8px"><button type="button" class="pill-btn secondary" id="tc-cancel">Cancel</button><button class="pill-btn" type="submit">${edit ? "Save" : "Save template"}</button></span></div>
   </form>`;
   root.appendChild(back);

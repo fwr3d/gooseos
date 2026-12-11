@@ -121,6 +121,10 @@
 .dl-sheet label{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:500;color:var(--muted);text-transform:uppercase;letter-spacing:.1em}
 .dl-sheet .field{text-transform:none;letter-spacing:0;font-weight:400;color:var(--ink)}
 .dl-sheet .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+/* the sheet's other actions: one row of ghost pills, like the Next up card */
+.dl-sheet .dl-more{display:flex;flex-wrap:wrap;gap:8px;margin-top:2px}
+.dl-sheet .dl-more:not(:has(> :not([hidden]))){display:none}
+.dl-sheet .dl-more .ak-ghost{text-decoration:none;cursor:pointer}
 .dl-sheet .acts{display:flex;gap:8px;justify-content:space-between;align-items:center;margin-top:4px}
 .dl-sheet .acts .pill-btn{padding:10px 16px;font-size:14px}
 

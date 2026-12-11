@@ -463,11 +463,13 @@ function openEdit(d) {
       <label>Due<input class="field" type="datetime-local" name="due" value="${d.due ? toLocalInput(d.due) : ""}"></label>
       <label>Amount<input class="field" name="cents" inputmode="decimal" value="${d.cents > 0 ? (d.cents / 100).toFixed(d.cents % 100 ? 2 : 0) : ""}" placeholder="$ none" aria-label="Amount, if it costs money"></label>
     </div>
-    ${d.url ? `<a class="link-btn" href="${esc(d.url)}" target="_blank" rel="noopener">${svg("externalLink")} Open in Brightspace</a>` : ""}
-    ${!isNew && isCS(d) ? `<button type="button" class="link-btn" data-act="code">${svg("code")} Open in Code</button>` : ""}
-    ${isNew ? "" : `<button type="button" class="link-btn" data-act="breakdown" hidden>${svg("listChecks")} Break it down into steps</button>`}
+    <div class="dl-more">
+      ${d.url ? `<a class="ak-ghost" href="${esc(d.url)}" target="_blank" rel="noopener">${svg("externalLink")}<span>Open in Brightspace</span></a>` : ""}
+      ${!isNew && isCS(d) ? `<button type="button" class="ak-ghost" data-act="code">${svg("code")}<span>Open in Code</span></button>` : ""}
+      ${isNew ? "" : `<button type="button" class="ak-ghost" data-act="breakdown" hidden>${svg("listChecks")}<span>Break it into steps</span></button>`}
+    </div>
     <div class="acts">
-      ${isNew ? "<span></span>" : `<button type="button" class="pill-btn secondary" data-act="del" style="color:var(--bad)">Delete</button>`}
+      ${isNew ? "<span></span>" : `<button type="button" class="pill-btn danger" data-act="del">Delete</button>`}
       <span style="display:flex;gap:8px"><button type="button" class="pill-btn secondary" data-act="cancel">Cancel</button><button class="pill-btn" type="submit">Save</button></span>
     </div>
     <datalist id="dl-course-opts">${[...new Set(items.map(i => i.course).filter(Boolean))].map(c => `<option value="${esc(c)}">`).join("")}</datalist>
@@ -489,7 +491,7 @@ function openEdit(d) {
   };
   const code = f.querySelector('[data-act="code"]');
   if (code) {
-    store.list("code").then(ps => { if (ps.some(p => p.data && p.data.deadline === d.id)) code.lastChild.textContent = " Keep working in Code"; }).catch(() => {});
+    store.list("code").then(ps => { if (ps.some(p => p.data && p.data.deadline === d.id)) code.lastChild.textContent = "Keep working in Code"; }).catch(() => {});
     code.onclick = () => { close(); location.hash = `code/deadline:${encodeURIComponent(d.id)}`; };
   }
   // "Break it down" appears once the Milestones app exists
@@ -497,7 +499,7 @@ function openEdit(d) {
   if (bd) import("../index.js").then(async m => {
     if (!m.default.some(a => a.id === "milestones" && !a.hidden)) return;
     const plan = await (await import("../milestones/milestones.js")).planFor(d.id);
-    if (plan) bd.lastChild.textContent = " Open its plan";
+    if (plan) bd.lastChild.textContent = "Open its plan";
     bd.hidden = false;
     bd.onclick = () => { close(); location.hash = plan ? `milestones/${encodeURIComponent(plan.id)}` : `milestones/new?deadline=${encodeURIComponent(d.id)}`; };
   }).catch(() => {});

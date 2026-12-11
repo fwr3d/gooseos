@@ -121,7 +121,7 @@ export function openDocEditor(root, doc, { onSave, onDelete, toast, prompt } = {
     ${prompt ? `<p class="note ws-ed-prompt" id="ws-pr" ${kind === "note" ? "hidden" : ""}>Need one? <button type="button" class="link-btn" id="ws-prc">Copy a prompt for ${kind === "questions" ? "practice questions" : "a study guide"}</button>, paste it into your AI, then paste the answer below.</p>` : ""}
     <div class="ws-body-l"><span>Text</span><div id="ws-b"></div></div>
     <span class="ap-err" id="ws-err"></span>
-    <div class="acts">${doc.id ? `<button type="button" class="pill-btn secondary" id="ws-del" style="color:var(--bad)">Delete</button>` : "<span></span>"}
+    <div class="acts">${doc.id ? `<button type="button" class="pill-btn danger" id="ws-del">Delete</button>` : "<span></span>"}
       <span style="display:flex;gap:8px"><button type="button" class="pill-btn secondary" id="ws-cancel">Cancel</button><button class="pill-btn" type="submit">Save</button></span></div>
   </form>`;
   root.appendChild(back);

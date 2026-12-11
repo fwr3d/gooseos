@@ -335,7 +335,7 @@ function meetingEditor(m) {
     <div class="three">
       <label>Starts<input class="field" type="time" data-k="start" value="${esc(m.start)}"></label>
       <label>Ends<input class="field" type="time" data-k="end" value="${esc(m.end)}"></label>
-      <label>&nbsp;<button type="button" class="pill-btn secondary" data-act="rm-meet" style="color:var(--bad)">Remove</button></label>
+      <label>&nbsp;<button type="button" class="pill-btn danger" data-act="rm-meet">Remove</button></label>
     </div>
   </div>`;
 }
@@ -352,10 +352,10 @@ function openCourse(c) {
     </div>
     <label>Color<span class="sc-swatches">${SWATCHES.map(s => `<button type="button" data-color="${s}" aria-label="Color ${s}" aria-pressed="${colorOf(c) === s}" style="background:${s}"></button>`).join("")}<input type="color" name="color" value="${esc(colorOf(c))}" aria-label="Custom color"></span></label>
     <div class="sc-meets">${(c.meetings || []).map(meetingEditor).join("")}</div>
-    <button type="button" class="link-btn" data-act="add-meet" style="align-self:flex-start">+ Add a lab, PSO or another meeting</button>
+    <button type="button" class="ak-ghost" data-act="add-meet" style="align-self:flex-start">${svg("plus")}Add a lab, PSO or another meeting</button>
     <span class="ap-err" id="sc-err"></span>
     <div class="acts">
-      ${isNew ? "<span></span>" : `<button type="button" class="pill-btn secondary" data-act="del" style="color:var(--bad)">Delete course</button>`}
+      ${isNew ? "<span></span>" : `<button type="button" class="pill-btn danger" data-act="del">Delete course</button>`}
       <span style="display:flex;gap:8px"><button type="button" class="pill-btn secondary" data-act="cancel">Cancel</button><button class="pill-btn" type="submit">Save</button></span>
     </div>
   </form>`;
@@ -415,7 +415,7 @@ function openSemester(sem) {
     </div>
     <label>Breaks and days off</label>
     <div class="sc-breaks">${(sem.breaks || []).map(breakRow).join("")}</div>
-    <button type="button" class="link-btn" data-act="add-break" style="align-self:flex-start">+ Add a break</button>
+    <button type="button" class="ak-ghost" data-act="add-break" style="align-self:flex-start">${svg("plus")}Add a break</button>
     <div class="acts"><span></span><span style="display:flex;gap:8px"><button type="button" class="pill-btn secondary" data-act="cancel">Cancel</button><button class="pill-btn" type="submit">Save</button></span></div>
   </form>`;
   root.appendChild(back);
