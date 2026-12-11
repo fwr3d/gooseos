@@ -91,7 +91,6 @@ window.addEventListener("hashchange", route);
 
 /* ---------- install tips ---------- */
 const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
-const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 function dismissed() { try { return localStorage.getItem("install-dismissed") === "1"; } catch (e) { return false; } }
 let deferredPrompt = null;
 function showInstall(text, withButton) {
@@ -100,7 +99,7 @@ function showInstall(text, withButton) {
 }
 window.addEventListener("beforeinstallprompt", e => {
   e.preventDefault(); deferredPrompt = e;
-  showInstall("Install GooseOS for your Start menu or home screen. Works offline.", true);
+  showInstall("Install GooseOS for your Start menu. Works offline.", true);
 });
 $("#install-btn").onclick = async () => {
   if (!deferredPrompt) return;
@@ -109,8 +108,7 @@ $("#install-btn").onclick = async () => {
 };
 $("#install-dismiss").innerHTML = svg("x");
 $("#install-dismiss").onclick = () => { $("#install").hidden = true; try { localStorage.setItem("install-dismissed", "1"); } catch (e) { /* ignore */ } };
-window.addEventListener("appinstalled", () => { $("#install").hidden = true; toast("Installed. Open it from your home screen or Start menu."); });
-if (isIOS && !standalone) showInstall("To install: tap Share in Safari, then “Add to Home Screen”.", false);
+window.addEventListener("appinstalled", () => { $("#install").hidden = true; toast("Installed. Open it from your Start menu."); });
 
 /* ---------- offline support + updates ---------- */
 if ("serviceWorker" in navigator) {
@@ -179,7 +177,7 @@ function syncRowHtml() {
          ${s.status === "error" ? `<div class="row"><div class="grow err">${esc(s.error || "Something went wrong.")}</div></div>` : ""}
          <button class="row row-btn" id="st-sync"><span class="tile-ic" style="${tile("blue")}">${svg("refreshCw")}</span><div class="grow t">Sync now</div></button>
          <button class="row row-btn danger" id="st-out"><span class="tile-ic" style="${tile("red")}">${svg("logOut")}</span><div class="grow t">Sign out</div></button>`
-      : `<button class="row row-btn" id="st-in"><span class="tile-ic" style="${tile("blue")}">${svg("cloud")}</span><div class="grow"><div class="t">Sign in to sync</div><div class="s">Keep your PC and iPhone in step.</div></div></button>`;
+      : `<button class="row row-btn" id="st-in"><span class="tile-ic" style="${tile("blue")}">${svg("cloud")}</span><div class="grow"><div class="t">Sign in to sync</div><div class="s">Back up your stuff and keep your PCs in step.</div></div></button>`;
 }
 function wireSync() {
   const on = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
@@ -224,8 +222,8 @@ function drawSignIn(step) {
   const creating = step === "create";
   $("#sheet-title").textContent = creating ? "Make your account" : "Sign in";
   $("#sheet-body").innerHTML = `<p>${creating
-      ? "Pick an email and a password. You'll use them on your PC and your iPhone."
-      : "Use the same email and password on your PC and your iPhone, and everything stays in sync."}</p>
+      ? "Pick an email and a password. Use them on any PC with GooseOS to get your stuff back."
+      : "Use the same email and password on every PC with GooseOS, and everything stays in sync. It also lets your phone's calendar get your deadlines (Reminders → On your phone)."}</p>
     <form id="s-form">
       <input class="field" id="s-email" type="email" autocomplete="email" inputmode="email" placeholder="Email" required value="${esc(pendingEmail)}" aria-label="Email">
       <input class="field" id="s-pass" type="password" autocomplete="${creating ? "new-password" : "current-password"}" placeholder="${creating ? "Password (at least 6 characters)" : "Password"}" minlength="6" required aria-label="Password">
