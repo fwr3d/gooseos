@@ -3,6 +3,7 @@
 // opens a new chat with the prompt typed in. The prompt asks Claude for a file with a set name
 // (gooseos-….md); drop that file anywhere on this app and it's filed on the milestone's
 // workspace as a study guide, practice questions or a note. Nothing to copy and paste back.
+// In the Windows app, "Run with Claude" gets the answer without leaving (js/claude-run.js).
 //   Working on: your open milestones, the best prompts for the one you pick, and what's
 //               waiting on Claude or just came back
 //   Library:    every built-in prompt (the same ones Milestones uses), by kind of work
@@ -23,7 +24,8 @@ import { courseColor, knownCourses } from "../deadlines/deadlines.js";
 import { loadSyllabi, saveSyllabus, removeSyllabus, fileText, keyOf } from "./syllabi.js";
 import { loadMilestones } from "../milestones/milestones.js";
 import { listDocs, saveDoc, parseQuestions, copyText } from "../milestones/workspace.js";
-import { GROUPS, OUT, homeGroup, fits, promptContext, buildPrompt, claudeUrl, optionsFor, optionsHtml, pickOption, rememberOptions, syncOptions } from "../milestones/prompts.js";
+import { GROUPS, OUT, homeGroup, fits, promptContext, buildPrompt, claudeUrl, optionsFor, optionsHtml, pickOption, rememberOptions, syncOptions, blanksIn } from "../milestones/prompts.js";
+import { canRun, wireRun } from "../../claude-run.js";
 
 const APP = "prompts", D = 864e5;
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -303,7 +305,7 @@ function findPrompt(id) { return GROUPS.flatMap(g => g.prompts).find(p => p.id =
 async function openPrompt(p) {
   const m = current(); if (!m || !p) return;
   const c = await ctxFor(m), file = fileName(m, p.label), o = optionsFor(p, c), text = buildPrompt(p, c, { file, opts: o });
-  const blanks = (text.match(/\[[^\]]+\]/g) || []).length;
+  const blanks = blanksIn(text, p, c, o).length, runnable = canRun() && !p.live;
   const back = document.createElement("div"); back.className = "ap-back";
   back.innerHTML = `<div class="ap-sheet pa-sheet" role="dialog" aria-modal="true" aria-label="${esc(p.label)}">
     <div class="pa-sh"><h2>${esc(p.label)}</h2><button class="icon-btn" data-x aria-label="Close">${svg("x")}</button></div>
@@ -311,13 +313,28 @@ async function openPrompt(p) {
     ${optionsHtml(p, o, c)}
     <textarea class="field pa-text" aria-label="Prompt" spellcheck="false">${esc(text)}</textarea>
     <div class="pa-lands">${tile("MD", p.out)}<span class="grow"><b class="mono">${esc(file)}</b><span>Comes back as ${esc(OUT[p.out].toLowerCase())} on ${esc(m.title)}</span></span></div>
-    <div class="pa-acts"><button class="pill-btn secondary" data-copy>${svg("copy")}Copy</button><button class="pill-btn" data-go>${svg("sparkles")}Make it in Claude</button></div></div>`;
+    <div class="pa-acts"><button class="pill-btn secondary" data-copy>${svg("copy")}Copy</button><button class="pill-btn${runnable ? " secondary" : ""}" data-go>${svg("sparkles")}Make it in Claude</button>${runnable ? `<button class="pill-btn" data-run>${svg("play")}Run with Claude</button>` : ""}</div>
+    <div class="cr" data-cr-box></div></div>`;
   root.appendChild(back);
   const ta = back.querySelector("textarea");
+  let busy = false;                    // a prompt is running, so the sheet stays open (Cancel stops it)
   const close = () => { back.remove(); removeEventListener("keydown", onKey); };
-  const onKey = e => { if (e.key === "Escape") close(); };
+  const onKey = e => { if (e.key === "Escape" && !busy) close(); };
+  const countUse = async () => { const u = p.mine && mine.find(x => x.id === p.id); if (u) await saveRow({ ...u, uses: (u.uses || 0) + 1 }); };
+  const runner = !runnable ? null : wireRun({
+    box: back.querySelector("[data-cr-box]"),
+    prompt: () => ({ text: ta.value, missing: blanksIn(ta.value, p, c, o) }),
+    busy: on => { busy = on; ta.readOnly = on; for (const b of back.querySelectorAll("button:not([data-cr])")) b.disabled = on; },
+    save: async answer => {
+      const prev = runs.find(r => r.status === "waiting" && r.file === file);
+      await countUse();
+      await takeBack(new File([answer], file, { type: "text/markdown" }), { id: prev ? prev.id : "r-" + uid(), label: p.label, mid: m.id, out: p.out, file, created: Date.now() });
+      close();
+    },
+  });
   addEventListener("keydown", onKey);
   back.addEventListener("click", async e => {
+    if (busy) return;
     if (e.target === back || e.target.closest("[data-x]")) { close(); return; }
     const ob = e.target.closest("[data-opt], [data-unit], [data-unit-all]");
     if (ob) {
@@ -325,16 +342,17 @@ async function openPrompt(p) {
       rememberOptions(p, o);
       syncOptions(back, o, c);
       ta.value = buildPrompt(p, c, { file, opts: o });
+      if (runner) runner.clear();
       return;
     }
     if (e.target.closest("[data-copy]")) { const ok = await copyText(ta.value); ctx0.toast(ok ? "Prompt copied" : "Couldn't copy. Select the text instead."); return; }
+    if (e.target.closest("[data-run]")) { runner.start(); return; }
     if (e.target.closest("[data-go]")) {
       await copyText(ta.value);
       openOutside(claudeUrl(ta.value));
       const prev = runs.find(r => r.status === "waiting" && r.file === file);
       await saveRow({ id: prev ? prev.id : "r-" + uid(), label: p.label, mid: m.id, out: p.out, file, status: "waiting", created: Date.now() });
-      const u = p.mine && mine.find(x => x.id === p.id);
-      if (u) await saveRow({ ...u, uses: (u.uses || 0) + 1 });
+      await countUse();
       close();
       ctx0.toast(ta.value.length > 6000 ? "Prompt copied. Paste it into the new chat." : "Opened in Claude. Drop the file here when it's made.");
       tab = "work"; await load(); draw();

@@ -15,6 +15,7 @@ import { parseQuestions, copyText } from "./workspace.js";
 import { openOutside } from "../kit.js";
 import { syllabusOf, syllabusBlock } from "../prompts/syllabi.js";
 import { unitNames } from "./plan.js";
+import { canRun, wireRun } from "../../claude-run.js";
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const list = xs => xs.map(x => `- ${x}`).join("\n");
@@ -280,6 +281,22 @@ function formatFor(p, c, o) {
   }
   return extra("Use markdown: # headings, - bullets, **bold** for anything important.", math, code);
 }
+// The lines that only make sense in a chat, where you can attach files and get one back.
+const REPLY_LINE = "Reply with only the document itself, no intro or sign-off, so I can save it straight into my notes.";
+const FILE_LINE = /^Give it to me as a downloadable markdown file named \S+\. Put only the document itself in the file, no intro or sign-off\.$/m;
+const ATTACH_LINE = /^I'm attaching my class materials \((.+)\)\. Base your answer on them.*\n?/m;
+/** A prompt from the sheet (maybe edited) as it runs in the Windows app: the same text buildPrompt gives without a file. */
+export const forRun = text => text.replace(FILE_LINE, () => REPLY_LINE);
+/** The class files a prompt says are attached, as text ("" when it doesn't). */
+export const attachedIn = text => (text.match(ATTACH_LINE) || [])[1] || "";
+export const withoutFiles = text => text.replace(ATTACH_LINE, "");
+/** The lines of a prompt that still have a [blank] to fill in. The syllabus and the format rules
+    have brackets of their own ("[!tip]"), so only the prompt's own blanks count. */
+export function blanksIn(text, p, c, o) {
+  const own = p.mine ? (p.body(c, o).join("\n").match(/(?<!\w)\[(?=[^\]\n]*[a-z])[^\]\n]{3,}\](?!\()/gi) || []) : null;
+  const blank = own ? l => own.some(b => l.includes(b)) : l => /\[(paste|write it|MLA \/)[^\]]*\]/i.test(l);
+  return text.split("\n").filter(blank).map(l => l.trim().slice(0, 120));
+}
 /** The full text of prompt p for context c. With file, Claude is asked for a file by that name (the Prompts app files it when it comes back).
     opts: the picked options (see optionsFor); left out, the prompt's defaults. */
 export function buildPrompt(p, c, { file = "", opts = null } = {}) {
@@ -316,7 +333,7 @@ export function buildPrompt(p, c, { file = "", opts = null } = {}) {
   lines.push(formatFor(p, c, o));
   lines.push(file
     ? `Give it to me as a downloadable markdown file named ${file}. Put only the document itself in the file, no intro or sign-off.`
-    : "Reply with only the document itself, no intro or sign-off, so I can save it straight into my notes.");
+    : REPLY_LINE);
   if (c.syllabus) lines.push(...syllabusBlock(c.syllabus));
   return lines.join("\n").replace(/\n{3,}/g, "\n\n");
 }
@@ -334,7 +351,9 @@ export const claudeUrl = text => text.length > 6000 ? "https://claude.ai/new" : 
 /* ---------- the sheet ----------
    Pick a prompt, "Make it in Claude" opens a chat with it typed in and asks for a file
    (gooseos-….md). Drop that file on the sheet and it's saved here. The Prompts app sees the
-   same run (app "prompts", "r-…") while it waits, so it can be dropped there too. */
+   same run (app "prompts", "r-…") while it waits, so it can be dropped there too.
+   In the Windows app, "Run with Claude" does it without leaving (js/claude-run.js): the answer
+   is saved the same way, and its run is stored as "back" straight away. */
 const fileFor = (p, c, o) => `gooseos-${slugOf(focusOf(c, o)) || "plan"}-${slugOf(p.label) || "doc"}.md`;
 const slugOf = s => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 28).replace(/-$/, "");
 const runKey = () => "r-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -347,9 +366,10 @@ export function openPrompts(root, { m, step, docs, att, toast, save, onSaved, fo
   back.innerHTML = `<div class="ap-sheet ms-sheet pr-sheet" role="dialog" aria-modal="true" aria-label="Prompts for Claude"></div>`;
   root.appendChild(back);
   const sheet = back.querySelector(".pr-sheet");
-  const onKey = e => { if (e.key === "Escape") close(); };
+  let busy = false, runner = null;   // busy: a prompt is running, so the sheet stays open (Cancel stops it)
+  const onKey = e => { if (e.key === "Escape" && !busy) close(); };
   const close = () => { back.remove(); removeEventListener("keydown", onKey); };
-  back.addEventListener("click", e => { if (e.target === back) close(); });
+  back.addEventListener("click", e => { if (e.target === back && !busy) close(); });
   addEventListener("keydown", onKey);
   let cur = null, run = null;
 
@@ -373,21 +393,33 @@ export function openPrompts(root, { m, step, docs, att, toast, save, onSaved, fo
   function drawOne(p) {
     cur = p; run = null; o = optionsFor(p, c);
     if (focus && o.units) { const k = new Set(focus.map(t => String(t).toLowerCase())), f = c.pool.filter(t => k.has(t.toLowerCase())); if (f.length) o.units = f; }
-    const file = fileFor(p, c, o), text = buildPrompt(p, c, { file, opts: o }), blanks = (text.match(/\[[^\]]+\]/g) || []).length;
+    const file = fileFor(p, c, o), text = buildPrompt(p, c, { file, opts: o }), blanks = blanksIn(text, p, c, o).length, runs = canRun() && !p.live;
     sheet.innerHTML = `<div class="pr-h"><button class="icon-btn" data-back aria-label="All prompts">${svg("chevronLeft")}</button><h2>${esc(p.label)}</h2><button class="icon-btn" data-x aria-label="Close">${svg("x")}</button></div>
       <span class="pr-hint">For ${esc(c.step ? `${c.topic} · ${c.m.title}` : c.m.title)}${blanks ? `. Fill in the part${blanks === 1 ? "" : "s"} in [brackets] in Claude` : ""}${p.mat && c.files.length ? `, and attach ${esc(andList(c.files))}` : ""}.${c.syllabus ? ` Your ${esc(c.course)} syllabus is added at the end.` : ""}</span>
       ${optionsHtml(p, o, c)}
       <textarea class="field pr-text" aria-label="Prompt" spellcheck="false">${esc(text)}</textarea>
-      <div class="pr-acts"><button class="pill-btn secondary" data-copy>${svg("copy")}Copy</button><button class="pill-btn" data-go>${svg("sparkles")}Make it in Claude</button></div>
+      <div class="pr-acts"><button class="pill-btn secondary" data-copy>${svg("copy")}Copy</button><button class="pill-btn${runs ? " secondary" : ""}" data-go>${svg("sparkles")}Make it in Claude</button>${runs ? `<button class="pill-btn" data-run>${svg("play")}Run with Claude</button>` : ""}</div>
+      <div class="cr" data-cr-box></div>
       <button class="pr-drop" data-pick><span class="pr-file${p.out === "questions" ? " q" : ""}">MD</span><span class="grow"><b>Drop ${esc(file)} here</b><span>Claude makes it, you drop it here, it's saved as ${esc(p.out === "questions" ? "practice questions" : `a ${OUT[p.out].toLowerCase()}`)}</span></span>${svg("fileUp")}</button>
       <details class="pr-paste"><summary>Claude answered in the chat instead?</summary>
         <textarea class="field pr-ans" placeholder="Paste the answer here" aria-label="Claude's answer"></textarea>
         <div class="pr-acts"><span class="ap-err" data-err></span><button class="pill-btn" data-save>Save ${esc(OUT[p.out].toLowerCase())}</button></div></details>`;
+    const ta = sheet.querySelector(".pr-text");
+    runner = !runs ? null : wireRun({
+      box: sheet.querySelector("[data-cr-box]"),
+      prompt: () => ({ text: ta.value, missing: blanksIn(ta.value, p, c, o) }),
+      busy: on => { busy = on; ta.readOnly = on; for (const b of sheet.querySelectorAll("button:not([data-cr])")) b.disabled = on; },
+      save: answer => {
+        run = run || { id: runKey(), label: p.label, mid: c.m.id, ...(c.step ? { sid: c.step.id } : {}), out: p.out, file: fileFor(p, c, o), created: Date.now() };
+        return keep(answer);
+      },
+    });
   }
   async function keep(body, name = "") {
     let p = cur, out = p.out;
     if (!body.trim()) { toast && toast("That's empty."); return; }
     if (out === "questions" && !parseQuestions(body).length) out = "note";
+    const here = back.isConnected;     // you may have left the screen while Claude was working
     const id = await save({ kind: out, title: titleFor(p, c, o), body: body.trim() });
     const file = fileFor(p, c, o);
     try {
@@ -397,7 +429,7 @@ export function openPrompts(root, { m, step, docs, att, toast, save, onSaved, fo
     } catch (e) { /* the doc is saved; the run list is extra */ }
     close();
     if (toast) toast(out !== p.out ? "Saved as a note (no numbered questions found)" : `${OUT[out]} saved`);
-    if (onSaved) onSaved(id);
+    if (onSaved && here) onSaved(id);
   }
   const takeFile = async f => {
     if (!f) return;
@@ -405,6 +437,7 @@ export function openPrompts(root, { m, step, docs, att, toast, save, onSaved, fo
     await keep(await f.text(), f.name);
   };
   sheet.addEventListener("click", async e => {
+    if (busy) return;
     if (e.target.closest("[data-x]")) { close(); return; }
     if (e.target.closest("[data-back]")) { drawList(); return; }
     const b = e.target.closest("[data-p]");
@@ -417,9 +450,11 @@ export function openPrompts(root, { m, step, docs, att, toast, save, onSaved, fo
       syncOptions(sheet, o, c);
       const drop = sheet.querySelector(".pr-drop b"); if (drop) drop.textContent = `Drop ${fileFor(cur, c, o)} here`;
       ta.value = buildPrompt(cur, c, { file: fileFor(cur, c, o), opts: o });
+      if (runner) runner.clear();
       return;
     }
     if (e.target.closest("[data-copy]")) { const ok = await copyText(ta.value); if (toast) toast(ok ? "Prompt copied" : "Couldn't copy. Select the text instead."); return; }
+    if (e.target.closest("[data-run]")) { runner.start(); return; }
     if (e.target.closest("[data-go]")) {
       await copyText(ta.value);
       openOutside(claudeUrl(ta.value));
@@ -439,9 +474,9 @@ export function openPrompts(root, { m, step, docs, att, toast, save, onSaved, fo
       await keep(body);
     }
   });
-  sheet.addEventListener("dragover", e => { if (cur && [...(e.dataTransfer?.types || [])].includes("Files")) { e.preventDefault(); sheet.classList.add("dragging"); } });
+  sheet.addEventListener("dragover", e => { if (cur && !busy && [...(e.dataTransfer?.types || [])].includes("Files")) { e.preventDefault(); sheet.classList.add("dragging"); } });
   sheet.addEventListener("dragleave", e => { if (!sheet.contains(e.relatedTarget)) sheet.classList.remove("dragging"); });
-  sheet.addEventListener("drop", e => { if (!cur) return; e.preventDefault(); e.stopPropagation(); sheet.classList.remove("dragging"); takeFile(e.dataTransfer.files[0]); });
+  sheet.addEventListener("drop", e => { if (!cur) return; e.preventDefault(); e.stopPropagation(); sheet.classList.remove("dragging"); if (!busy) takeFile(e.dataTransfer.files[0]); });
   drawList();
   const first = start && GROUPS.flatMap(g => g.prompts).find(p => p.id === start);
   if (first) drawOne(first);

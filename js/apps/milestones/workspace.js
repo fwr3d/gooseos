@@ -50,8 +50,8 @@ export function parseQuestions(md) {
       const f = l.match(/^\s*(`{3,}|~{3,})/);
       if (fence) { if (cur) cur.lines.push(l); if (f && l.trim().startsWith(fence)) fence = null; continue; }
       if (f) { fence = f[1]; if (cur) cur.lines.push(l); continue; }
-      const m = l.match(/^\s*(\d+)[.)]\s+(.*)$/);
-      if (m) { cur = { n: +m[1], lines: [m[2]] }; out.push(cur); }
+      const m = l.match(/^\s*(?:(\d+)[.)]|\*\*(\d+)[.)]\*\*)\s+(.*)$/);   // "1." or "**1.**"
+      if (m) { cur = { n: +(m[1] || m[2]), lines: [m[3]] }; out.push(cur); }
       else if (/^\s*#{1,6}\s/.test(l)) cur = null;
       else if (cur) cur.lines.push(l);
     }

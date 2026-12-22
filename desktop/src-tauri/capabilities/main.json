@@ -1,0 +1,9 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "The GooseOS site may run a prompt with Claude and cancel it. Nothing else is open to the page.",
+  "windows": ["main"],
+  "local": true,
+  "remote": { "urls": ["https://gooseos-theta.vercel.app/*"] },
+  "permissions": ["allow-run-claude", "allow-cancel-claude"]
+}
