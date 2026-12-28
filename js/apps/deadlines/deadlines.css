@@ -180,3 +180,34 @@
   .dl-srow{grid-template-columns:minmax(0,1fr) auto;gap:10px 14px}
   .dl-strip{grid-column:1 / -1;grid-row:2;flex-wrap:wrap}
 }
+
+/* ---------- deadline panel (panel.js): next to the list on a wide screen, a sheet on a phone ---------- */
+.dl-row.sel{background:var(--surface-2)}
+.dl-row.sel .dl-main .t{font-weight:600}
+.dl.dl-panel-open .dl-side{display:none}
+.dl-panel{width:380px;flex:none;position:sticky;top:4px;display:flex;flex-direction:column;gap:12px;
+  background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:16px 16px 18px;
+  box-shadow:0 1px 2px rgba(18,18,20,.06),0 8px 24px rgba(18,18,20,.10);animation:dl-pin .18s ease-out}
+@keyframes dl-pin{from{transform:translateX(18px)}to{transform:none}}
+.dl-phead{display:flex;align-items:flex-start;gap:4px}
+.dl-ptitle{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;padding-top:4px}
+.dl-ptitle b{font:500 18px var(--k-sans);letter-spacing:-.015em;line-height:1.25;overflow-wrap:anywhere}
+.dl-ptitle span{font-size:13px;color:var(--muted)}
+.dl-panel .pill-btn{display:flex;align-items:center;justify-content:center;gap:8px;padding:12px 16px;font-size:15px}
+.dl-panel .pill-btn .ic{width:17px;height:17px}
+.dl-plink{display:flex;gap:8px}
+.dl-plink .field{flex:1;min-width:0}
+.dl-plabel{display:flex;justify-content:space-between;font-size:12px;font-weight:500;color:var(--muted);text-transform:uppercase;letter-spacing:.1em;margin-top:2px}
+.dl-psaved{text-transform:none;letter-spacing:0;font-weight:400;color:var(--faint)}
+.dl-pnotes{resize:vertical;min-height:120px;font:inherit;font-size:14px;line-height:1.45}
+.dl-phelp{display:flex;flex-direction:column;gap:6px}
+.dl-phelp .ak-ghost{justify-content:flex-start;cursor:pointer}
+.dl-pdone{margin-top:4px}
+@media (max-width:899px){
+  .dl.dl-panel-open .dl-side{display:flex}
+  .dl-pback{position:fixed;inset:0;z-index:30;background:rgba(6,10,20,.38);display:flex;align-items:flex-end;justify-content:center}
+  .dl-pback .dl-panel{width:100%;max-width:560px;position:static;max-height:88vh;overflow:auto;border-radius:26px 26px 0 0;
+    padding-bottom:calc(20px + env(safe-area-inset-bottom,0px));animation:dl-pup .2s ease-out}
+  @keyframes dl-pup{from{transform:translateY(40px)}to{transform:none}}
+}
+@media (prefers-reduced-motion:reduce){.dl-panel,.dl-pback .dl-panel{animation:none}}

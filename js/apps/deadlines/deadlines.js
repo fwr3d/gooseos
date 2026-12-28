@@ -3,7 +3,8 @@
 // subscription link; Gradescope, Ed and anything else go in with quick add.
 //
 // Saved through the shared store as items of app "deadlines":
-//   { title, course, list?, due (ms or null), source, done, url?, uid?, edited?, created, cents? }
+//   { title, course, list?, due (ms or null), source, done, url?, uid?, edited?, created, cents?, notes? }
+//   notes: what you typed in the deadline panel (panel.js). url: Brightspace's link, or one you pasted there.
 //   cents: money it costs (frat dues, rent). Wallet holds it back from "safe to spend" until it's done,
 //   and marking it done logs it as a purchase there (id "p-dl-<deadline id>").
 //   list: a list id from js/lists.js (school, frat, personal, money, or yours).
@@ -20,6 +21,7 @@ import { appIcon } from "../../icons.js";
 import { parseCapture, dueLabel, toLocalInput } from "./parse.js";
 import { parseICS, eventsToDeadlines, idFor, isAvailableOnly } from "./ics.js";
 import { findSeries, tucked as foldIds, streak, stateOf } from "./series.js";
+import { openPanel } from "./panel.js";
 
 const APP = "deadlines";
 const CFG = "deadlines-config";
@@ -228,6 +230,7 @@ let showAllDone = false;
 let showDone = false;
 let showRepeats = false;  // list every upcoming one of a weekly series, not just the next
 let lastUndo = null;
+let panel = null;         // the open deadline panel (panel.js), if any
 
 function groups(list, now = new Date()) {
   const t0 = new Date(now); t0.setHours(0, 0, 0, 0);
@@ -254,7 +257,7 @@ function rowHtml(d) {
   const tagOf = (name, color) => `<span class="dl-tag"><i style="background:${esc(color)}"></i>${esc(name)}</span>`;
   const tag = d.course && lid === "school" ? tagOf(d.course, courseColor(d.course))
     : `${l ? tagOf(l.name, l.color) : ""}${d.course ? tagOf(d.course, courseColor(d.course)) : ""}`;
-  return `<div class="dl-row ${d.done ? "done" : ""}" data-id="${d.id}">
+  return `<div class="dl-row ${d.done ? "done" : ""}${panel && panel.id === d.id ? " sel" : ""}" data-id="${d.id}">
     <button class="dl-check" data-act="toggle" aria-label="${d.done ? "Mark not done" : "Mark done"}">${svg("check")}</button>
     <button class="dl-main" data-act="edit">
       <span class="t">${esc(d.title)}${isExam(d) ? `<span class="dl-exam">Exam</span>` : ""}</span>
@@ -315,6 +318,7 @@ async function renderNow() {
   const more = $("#dl-more-done"); if (more) more.onclick = () => { showAllDone = !showAllDone; render(); };
   const db = $("#dl-donebtn"); if (db) db.onclick = () => { showDone = !showDone; render(); };
   paintSide(cfg);
+  if (panel) panel.update(items.find(x => x.id === panel.id) || null);
 
   const tucked = !cfg.url && cardTucked();
   if (tucked) $("#dl-connect").innerHTML = "";
@@ -567,10 +571,36 @@ function openLists() {
   };
 }
 
+/** Check it off, or back to not done. Done gets a toast with Undo. */
+async function toggleDone(d) {
+  const { id, ...data } = d;
+  const { doneAt, skipped, ...rest } = data;
+  await store.put(APP, id, d.done ? rest : { ...rest, done: true, doneAt: Date.now() });
+  if (!d.done) {
+    lastUndo = d;
+    const r = await afterDone(d);
+    const extra = r.paid ? ` · ${moneyText(d.cents)} logged in Wallet` : r.grade ? " · waiting on a score in Grades" : "";
+    ctx0.toast(`Done: ${d.title}${extra}`, { label: "Undo", run: async () => { const { id: i2, ...dd } = lastUndo; await store.put(APP, i2, { ...dd, done: false }); await afterUndone(i2); document.querySelector(".toast").hidden = true; render(); } });
+  } else await afterUndone(id);
+  render();
+}
+
+/** Open the deadline panel for d (or move it to d). */
+function showPanel(d) {
+  if (panel) panel.close();
+  panel = openPanel(root, d, {
+    slot: $("#dl-body"), listId: lists.listOf(d, allLists), toast: (m) => ctx0.toast(m),
+    onDone: async x => { const saved = await store.get(APP, x.id); if (saved) await toggleDone({ id: x.id, ...saved }); },
+    onEdit: x => openEdit(items.find(i => i.id === x.id) || x),
+    onClose: () => { panel = null; root.querySelectorAll(".dl-row.sel").forEach(r => r.classList.remove("sel")); },
+  });
+  root.querySelectorAll(".dl-row").forEach(r => r.classList.toggle("sel", r.dataset.id === d.id));
+}
+
 /* ---------- markup ---------- */
 const MARKUP = () => `
   ${appBar({ id: "deadlines", name: "Deadlines", statusId: "dl-status", moreId: "dl-more", more: "More" })}
-  <div class="dl-scroll"><div class="dl-body">
+  <div class="dl-scroll"><div class="dl-body" id="dl-body">
     <div class="dl-maincol">
       <form class="dl-add" id="dl-add" autocomplete="off">
         <div class="dl-add-row">${svg("plus")}<input id="dl-add-in" placeholder="“cs proj 3 fri 11:59” or “frat dues $120 fri”" aria-label="Add a deadline or reminder"><button class="pill-btn" type="submit">Add</button></div>
@@ -610,7 +640,7 @@ function loadCss() {
 }
 
 async function mount(el, ctx) {
-  ctx0 = ctx; root = el; loadCss();
+  ctx0 = ctx; root = el; panel = null; loadCss();
   kit(el); el.classList.add("dl");
   el.innerHTML = MARKUP();
   const input = $("#dl-add-in");
@@ -637,7 +667,7 @@ async function mount(el, ctx) {
   ]);
   $("#dl-side").addEventListener("click", e => {
     const go = e.target.closest("[data-go]"); if (go) { location.hash = go.dataset.go; return; }
-    const o = e.target.closest("[data-item]"); if (o) { const d = items.find(x => x.id === o.dataset.item); if (d) openEdit(d); }
+    const o = e.target.closest("[data-item]"); if (o) { const d = items.find(x => x.id === o.dataset.item); if (d) showPanel(d); }
   });
   $("#dl-filters").addEventListener("click", e => {
     if (e.target.closest('[data-act="lists"]')) return openLists();
@@ -662,22 +692,12 @@ async function mount(el, ctx) {
       render(); return;
     }
     const cell = e.target.closest(".dl-cell[data-item]");
-    if (cell) { const d = items.find(x => x.id === cell.dataset.item); if (d) openEdit(d); return; }
+    if (cell) { const d = items.find(x => x.id === cell.dataset.item); if (d) showPanel(d); return; }
     const row = e.target.closest(".dl-row"); if (!row) return;
     const d = items.find(x => x.id === row.dataset.id); if (!d) return;
     const act = e.target.closest("[data-act]")?.dataset.act;
-    if (act === "toggle") {
-      const { id, ...data } = d;
-      const { doneAt, skipped, ...rest } = data;
-      await store.put(APP, id, d.done ? rest : { ...rest, done: true, doneAt: Date.now() });
-      if (!d.done) {
-        lastUndo = d;
-        const r = await afterDone(d);
-        const extra = r.paid ? ` · ${moneyText(d.cents)} logged in Wallet` : r.grade ? " · waiting on a score in Grades" : "";
-        ctx0.toast(`Done: ${d.title}${extra}`, { label: "Undo", run: async () => { const { id: i2, ...dd } = lastUndo; await store.put(APP, i2, { ...dd, done: false }); await afterUndone(i2); document.querySelector(".toast").hidden = true; render(); } });
-      } else await afterUndone(id);
-      render();
-    } else if (act === "edit") openEdit(d);
+    if (act === "toggle") await toggleDone(d);
+    else if (act === "edit") { if (panel && panel.id === d.id) panel.close(); else showPanel(d); }
   });
   store.onChange(ch => { if ((ch.app === APP || ch.app === CFG || ch.app === "lists") && ctx0.isActive()) render(); });
   await render();
@@ -688,7 +708,7 @@ async function show(arg) {
   await tidy();
   await render();
   const want = typeof arg === "string" && arg ? decodeURIComponent(arg) : "";
-  if (want) { const d = items.find(x => x.id === want); if (d) openEdit(d); }
+  if (want) { const d = items.find(x => x.id === want); if (d) showPanel(d); }
   const cfg = await getConfig();
   if (cfg.url && Date.now() - (cfg.lastSync || 0) > SYNC_EVERY) runSync(false);
 }
