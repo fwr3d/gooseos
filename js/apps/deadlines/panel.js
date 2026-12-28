@@ -15,6 +15,8 @@ import { openOutside } from "../kit.js";
 import { dueLabel } from "./parse.js";
 
 const APP = "deadlines";
+/** "Tomorrow 9 PM" reads "due tomorrow 9 PM" in a sentence; dates stay as they are. */
+const dueText = t => dueLabel(t).replace(/^(Today|Tomorrow|Tonight|Yesterday)\b/, w => w.toLowerCase());
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 /** What kind of work this is, from its title: "test" (exams, quizzes), "write" (papers, posts) or "work". */
@@ -47,7 +49,7 @@ export const helpFor = d => HELP[kindOf(d)];
 
 /** The prompt Claude gets: what it is, when it's due, the link, your notes, the ask, and the class syllabus if you added one. */
 export function helpPrompt(d, help, syllabus = null) {
-  const lines = [`I'm working on "${d.title}"${d.course ? ` for ${d.course}` : ""}.${d.due ? ` It's due ${dueLabel(d.due)}.` : ""}`];
+  const lines = [`I'm working on "${d.title}"${d.course ? ` for ${d.course}` : ""}.${d.due ? ` It's due ${dueText(d.due)}.` : ""}`];
   if (d.url) lines.push(`Assignment link: ${d.url}`);
   if (d.notes && d.notes.trim()) lines.push("", "My notes so far:", d.notes.trim());
   lines.push("", help.ask);
@@ -141,7 +143,7 @@ export function openPanel(host, d, { slot = null, listId = "", onDone, onEdit, o
   function update(d2) {
     if (closed) return;
     if (!d2) return close();
-    const typing = document.activeElement === el.querySelector(".dl-pnotes");
+    const a = document.activeElement, typing = el.contains(a) && /^(INPUT|TEXTAREA)$/.test(a.tagName);
     cur = { ...d2, ...(typing ? { notes: el.querySelector(".dl-pnotes").value } : {}) };
     if (!typing) paint();
   }

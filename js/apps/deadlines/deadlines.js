@@ -640,7 +640,9 @@ function loadCss() {
 }
 
 async function mount(el, ctx) {
+  if (panel) panel.close();
   ctx0 = ctx; root = el; panel = null; loadCss();
+  el.classList.remove("dl-panel-open");
   kit(el); el.classList.add("dl");
   el.innerHTML = MARKUP();
   const input = $("#dl-add-in");
