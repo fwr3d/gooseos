@@ -22,14 +22,18 @@
 //          picking one sets code/name to it (code === slot means nothing picked yet)
 //          taking = in progress this semester, per the audit (a class in Schedule counts too)
 //          order = its place in the list (pasted lists keep their order; groups show in first-seen order)
-//          term = a semester after next you plan to take it ("Spring 2028"), or "" / missing
-//          meetings, sections, section = its class times in that semester, same shapes as in "plan"
-//          (next semester's classes live in "plan" instead)
-//   "x-…": a class that isn't a requirement, in a semester after next { code, name, credits, term, meetings, sections, section }
-//   "plan": { term: "Fall 2027", regOpens (ms) | null, regDone, dropBy (ms, 11:59 PM that day) | null, dropDone,
-//             added: ["Fall 2029"] (semesters you added to the plan by hand),
-//             courses: [{ id, code, name, credits, meetings: [{ id, days: "MWF", start: "09:30", end: "10:20" }],
-//                         sections: [{ id, name: "001", meetings }] (every way to take it, from Claude), section: the one picked }] }
+//          two requirements with the same name get a number: "Humanities elective", "Humanities elective 2"
+//          term = the semester you plan to take it ("Spring 2028"), or "" / missing
+//          meetings: [{ id, days: "MWF", start: "09:30", end: "10:20" }] = its class times in that semester
+//          sections: [{ id, name: "001", meetings }] (every way to take it, from Claude), section: the one picked
+//   "x-…": a class that isn't a requirement { code, name, credits, term, meetings, sections, section } (id "x-CS25100")
+//   "s-…": a semester you added to the plan by hand { name: "Fall 2029" }
+//   "d-term": { term: "Fall 2027" } the semester you register for next
+//   "d-open": { at (ms) | null, done } registration opens · "d-drop": { at (11:59 PM that day) | null, done } last day to drop
+//   Every class and date is its own item, so edits on two devices don't overwrite each other.
+//   "plan": how versions before 10.7 saved next semester, all in one item { term, regOpens, regDone, dropBy, dropDone, added,
+//          courses: [{ id, code, name, credits, meetings, sections, section }] }. settle() moves it into the items above.
+//          moved = the values already moved, so a change made later by an old version can be told apart.
 //   days use M T W R F S U (R = Thursday, U = Sunday), like Schedule.
 // A class in Schedule that isn't checked off counts as "taking now": it meets prerequisites for next term.
 import * as store from "../../store.js";
@@ -166,6 +170,8 @@ export function parseAudit(text) {
   const t = String(text || "");
   if (!/gooseos\s+degree/i.test(t)) return null;
   const list = [], seen = new Set();
+  // "Humanities elective" twice is two requirements, so the second becomes "Humanities elective 2"
+  const unique = name => { let s = name; for (let n = 2; seen.has(norm(s)); n++) s = `${name} ${n}`; return s; };
   let group = "", degree = "", total = 0;
   for (const raw of t.split(/\r?\n/)) {
     const l = raw.trim().replace(/^[-•*]\s+(?=\S.*\|)/, "");
@@ -178,8 +184,8 @@ export function parseAudit(text) {
     if (p.length < 3) continue;
     const [rawCode, rawName = "", cr = "", status = "", pre = "", opts = ""] = p;
     const slot = !rawCode || /^[-–—]+$/.test(rawCode);
-    const code = slot ? rawName : cleanCode(rawCode) || rawCode;
-    if (!code || seen.has(norm(code))) continue;
+    const real = !slot && cleanCode(rawCode), code = real || unique(slot ? rawName : rawCode);
+    if (!code || seen.has(norm(code))) continue;   // the same class listed twice counts once
     seen.add(norm(code));
     const st = status.toLowerCase();
     const item = {
@@ -187,12 +193,13 @@ export function parseAudit(text) {
       prereqs: prereqsIn(pre, code),
       done: /^(done|complete|completed|taken|passed|transfer)/.test(st), taking: /^(taking|in progress|ip|current|enrolled)/.test(st),
     };
-    if (slot) { item.slot = rawName; item.options = parseOptions(opts); }
+    if (slot) { item.slot = code; item.options = parseOptions(opts); }
     list.push(item);
   }
   // if the lines don't add up to the degree, the rest goes in one slot so the totals match the audit
   const sum = list.reduce((n, r) => n + r.credits, 0);
-  if (total && sum < total) list.push({ code: "Other credits", name: "", credits: total - sum, group: "Electives", prereqs: [], done: false, taking: false, slot: "Other credits", options: [] });
+  const rest = unique("Other credits");
+  if (total && sum < total) list.push({ code: rest, name: "", credits: total - sum, group: "Electives", prereqs: [], done: false, taking: false, slot: rest, options: [] });
   return { degree, total, list };
 }
 /** "CS 35200 Compilers; CS 35400 Operating Systems" -> [{ code, name }] (commas work too when there are no semicolons) */
@@ -211,28 +218,83 @@ export function parseOptions(s) {
 }
 
 /* ---------- data ---------- */
+/** Saved items, after settle() has tidied them. */
+async function rows() { await settle(); return store.list(APP); }
 async function loadReqs() {
-  return (await store.list(APP)).filter(r => r.id.startsWith("r-") && r.data && r.data.code)
+  return (await rows()).filter(r => r.id.startsWith("r-") && r.data && r.data.code)
     .map(r => ({ id: r.id, ...r.data, prereqs: r.data.prereqs || [] }))
     .sort((a, b) => (a.order ?? 1e15) - (b.order ?? 1e15) || a.code.localeCompare(b.code));
 }
 /** The next free spot at the end of the list. */
 const nextOrder = reqs => reqs.reduce((n, r) => Math.max(n, (r.order ?? 0) + 1), 0);
+/** The next semester's name, the two dates and the semesters you added. */
 async function loadPlan() {
-  const p = await store.get(APP, PLAN);
-  return { term: "", regOpens: null, regDone: false, dropBy: null, dropDone: false, courses: [], ...(p || {}) };
+  const all = await rows(), at = id => (all.find(r => r.id === id) || {}).data || {}, open = at("d-open"), drop = at("d-drop");
+  return { term: at("d-term").term || "", regOpens: open.at || null, regDone: !!open.done, dropBy: drop.at || null, dropDone: !!drop.done,
+    added: all.filter(r => r.id.startsWith("s-") && r.data && r.data.name).map(r => r.data.name) };
 }
-const savePlan = p => store.put(APP, PLAN, p);
+/** Change a class on the degree list, starting from what's saved now (it may have synced since the page was drawn). */
+async function editReq(id, fn) {
+  const cur = await store.get(APP, id);
+  if (cur) await store.put(APP, id, fn(cur));
+}
+/** A class without its times. */
+const bare = ({ meetings, sections, section, ...rest }) => rest;
+const extraId = code => `x-${norm(code)}`;
+const semId = name => `s-${norm(name)}`;
+
+let settling = null;
+const settle = () => settling || (settling = settleNow().finally(() => { settling = null; }));
+/**
+ * Move an old "plan" item into one item per class and date, and fold classes added by hand into the degree list
+ * when they're on it. What it writes keeps the old edit's time, so it never beats a newer edit from another device.
+ */
+async function settleNow() {
+  const saved = new Map((await store.list(APP)).map(r => [r.id, r])), out = new Map();
+  const write = (id, data, updated) => { out.set(id, { id, data, updated }); if (data) saved.set(id, { id, data, updated }); else saved.delete(id); };
+  const ofKind = k => [...saved.values()].filter(r => r.id.startsWith(k) && r.data && r.data.code);
+  const old = saved.get(PLAN);
+  if (old && old.data) {
+    const p = old.data, was = p.moved, t = old.updated;
+    const now = { term: p.term || "", regOpens: p.regOpens || null, regDone: !!p.regDone, dropBy: p.dropBy || null, dropDone: !!p.dropDone, added: p.added || [] };
+    const courses = p.courses || [];
+    if (!was || courses.length || JSON.stringify(now) !== JSON.stringify(was)) {
+      // moved before: only what an old version changed since. Not moved: only what isn't saved the new way yet.
+      const put = (id, keys, data) => {
+        const cur = saved.get(id);
+        if (was ? keys.some(k => now[k] !== was[k]) : !cur && keys.some(k => now[k])) write(id, data, Math.max(t, cur ? cur.updated + 1 : 0));
+      };
+      put("d-term", ["term"], { term: now.term });
+      put("d-open", ["regOpens", "regDone"], { at: now.regOpens, done: now.regDone });
+      put("d-drop", ["dropBy", "dropDone"], { at: now.dropBy, done: now.dropDone });
+      for (const n of now.added) if (!saved.has(semId(n)) && !(was && was.added.includes(n))) write(semId(n), { name: n }, t);
+      for (const n of was ? was.added : []) if (!now.added.includes(n) && saved.has(semId(n))) write(semId(n), null, Math.max(t, saved.get(semId(n)).updated + 1));
+      const term = now.term || nextTermName();
+      for (const c of courses) {
+        const k = norm(c.code), r = ofKind("r-").find(x => norm(x.data.code) === k);
+        if (r) { if (!r.data.term && !r.data.done) write(r.id, { ...bare(r.data), term, ...timesOf(c) }, Math.max(t, r.updated + 1)); }
+        else if (!ofKind("x-").some(x => norm(x.data.code) === k)) write(extraId(c.code), { code: c.code, name: c.name || "", credits: +c.credits || 0, term, ...timesOf(c) }, t);
+      }
+      write(PLAN, { ...p, courses: [], moved: now }, t + 1);
+    }
+  }
+  const newest = new Map();
+  for (const x of ofKind("x-").sort((a, b) => b.updated - a.updated)) {
+    const k = norm(x.data.code), r = ofKind("r-").find(y => norm(y.data.code) === k);
+    if (r && !r.data.done && !r.data.taking && x.data.term && (!r.data.term || x.updated > r.updated)) write(r.id, { ...bare(r.data), term: x.data.term, ...timesOf(x.data) }, Math.max(r.updated, x.updated) + 1);
+    if (r || newest.has(k)) write(x.id, null, x.updated + 1); else newest.set(k, x);
+  }
+  if (out.size) await store.carry(APP, [...out.values()]);
+}
 async function takingNow() {
   try { return (await loadCourses()).map(c => c.code).filter(Boolean); } catch (e) { return []; }
 }
 
-/** Where every requirement stands: done, taking, planned (next semester), later (another semester) or open. */
-function analyze(reqs, plan, taking) {
+/** Where every requirement stands: done, taking, planned (in a semester) or open. */
+function analyze(reqs, taking) {
   const done = new Set(reqs.filter(r => r.done).map(r => norm(r.code)));
   const now = new Set([...taking, ...reqs.filter(r => r.taking).map(r => r.code)].map(norm).filter(c => !done.has(c)));
-  const planned = new Set(plan.courses.map(c => norm(c.code)));
-  const state = r => { const k = norm(r.code); return done.has(k) ? "done" : now.has(k) ? "taking" : planned.has(k) ? "planned" : r.term ? "later" : "open"; };
+  const state = r => { const k = norm(r.code); return done.has(k) ? "done" : now.has(k) ? "taking" : r.term ? "planned" : "open"; };
   const reqStates = new Map(reqs.map(r => [r.id, state(r)]));
   const sum = s => reqs.filter(r => !s || reqStates.get(r.id) === s).reduce((n, r) => n + (+r.credits || 0), 0);
   return { reqStates, now, total: sum(), doneCr: sum("done"), nowCr: sum("taking") };
@@ -321,7 +383,7 @@ export function parseSections(text) {
 
 /* ---------- for Today and Reminders ---------- */
 async function agenda() {
-  const p = await loadPlan(), out = [], term = p.term || "next semester";
+  const p = await loadPlan(), out = [], term = p.term || nextTermName();
   if (p.regOpens) out.push({ key: `${APP}:open`, title: `Register for ${term}`, kind: "deadline", list: "school", due: p.regOpens, done: !!p.regDone, open: "#registration" });
   if (p.dropBy) {
     out.push({ key: `${APP}:drop`, title: "Last day to drop a class", kind: "deadline", list: "school", due: p.dropBy, done: !!p.dropDone, open: "#registration" });
@@ -333,16 +395,14 @@ async function agenda() {
 }
 async function complete(key) {
   const p = await loadPlan();
-  if (key === `${APP}:open`) p.regDone = true;
-  else if (key === `${APP}:drop` || key === `${APP}:drop-week`) p.dropDone = true;
-  else return;
-  await savePlan(p);
+  if (key === `${APP}:open`) await store.put(APP, "d-open", { at: p.regOpens, done: true });
+  else if (key === `${APP}:drop` || key === `${APP}:drop-week`) await store.put(APP, "d-drop", { at: p.dropBy, done: true });
 }
 
 /** For the home icon: the next date that matters, or how far along the degree is. */
 export async function status(now = Date.now()) {
   const [reqs, p, taking] = await Promise.all([loadReqs(), loadPlan(), takingNow()]);
-  const a = analyze(reqs, p, taking);
+  const a = analyze(reqs, taking);
   const ring = a.total ? a.doneCr / a.total : null;
   if (p.regOpens && !p.regDone && p.regOpens - now < 14 * D) {
     return { data: p.regOpens <= now ? "Register now" : `Opens ${p.regOpens - now < 7 * D ? new Date(p.regOpens).toLocaleDateString(undefined, { weekday: "short" }) : md(p.regOpens)}`, ring, urgent: p.regOpens - now < D };
@@ -356,29 +416,28 @@ const TONES = ["#2f62e8", "#7d55d0", "#23915a", "#e8582a", "#0e8f9e", "#c7327c",
 const EXTRA = "#8a867e";
 /** The times part of a saved class, without the empty fields. */
 const timesOf = x => ({ ...(x.meetings && x.meetings.length ? { meetings: x.meetings } : {}), ...(x.sections && x.sections.length ? { sections: x.sections, section: x.section || "" } : {}) });
-async function loadExtras() { return (await store.list(APP)).filter(r => r.id.startsWith("x-") && r.data && r.data.code).map(r => ({ id: r.id, ...r.data })); }
+async function loadExtras() { return (await rows()).filter(r => r.id.startsWith("x-") && r.data && r.data.code).map(r => ({ id: r.id, ...r.data })); }
 
 /**
  * Everything the pages draw from. An item is a class, wherever it's saved:
- * { key, code, name, credits, group, color, state, term, req?, courseId?, extraId?, meetings, sections, section }
+ * { key, code, name, credits, group, color, state, term, req?, extraId?, meetings, sections, section }
  * terms = [{ name, first, added, list, cr }], open = classes with no semester yet.
  */
 async function load() {
   const [reqs, p, extras, taking] = await Promise.all([loadReqs(), loadPlan(), loadExtras(), takingNow()]);
-  const a = analyze(reqs, p, taking), first = p.term || nextTermName();
+  const a = analyze(reqs, taking), first = p.term || nextTermName();
   const groups = [...new Set(reqs.map(r => r.group || "Other"))];
   const color = g => groups.includes(g) ? TONES[groups.indexOf(g) % TONES.length] : EXTRA;
   const items = reqs.map(r => {
-    const state = a.reqStates.get(r.id), c = p.courses.find(x => norm(x.code) === norm(r.code)), inPlan = state === "planned";
+    const state = a.reqStates.get(r.id);
     return { key: norm(r.code), code: r.code, name: r.name || "", credits: +r.credits || 0, group: r.group || "Other", color: color(r.group || "Other"), req: r, state,
-      term: inPlan ? first : state === "later" ? r.term : "", courseId: c && c.id, meetings: [], ...timesOf(inPlan ? c : r) };
+      term: state === "planned" ? r.term : "", meetings: [], ...timesOf(r) };
   });
   const have = new Set(items.map(i => i.key));
-  const extra = (x, term, ids) => ({ key: norm(x.code), code: x.code, name: x.name || "", credits: +x.credits || 0, group: "", color: EXTRA, state: "extra", term, meetings: [], ...timesOf(x), ...ids });
-  for (const [x, term, ids] of [...p.courses.map(c => [c, first, { courseId: c.id }]), ...extras.map(x => [x, x.term, { extraId: x.id }])]) {
+  for (const x of extras) {
     const k = norm(x.code);
     if (have.has(k) || a.now.has(k)) continue;   // on the degree list, or already taking it
-    have.add(k); items.push(extra(x, term, ids));
+    have.add(k); items.push({ key: k, code: x.code, name: x.name || "", credits: +x.credits || 0, group: "", color: EXTRA, state: "extra", term: x.term, extraId: x.id, meetings: [], ...timesOf(x) });
   }
   // the next four semesters, plus any you added or put a class in
   const names = [first], add = n => { if (n && !names.some(x => sameTerm(x, n))) names.push(n); };
@@ -401,26 +460,13 @@ const subOf = i => [i.req && isOpenSlot(i.req) ? "Pick a class" : i.name ? i.cod
 
 /** Put a class in a semester, or take it out with term "". Times belong to a semester, so a move drops them. */
 async function putIn(i, term, times = {}) {
-  const q = await loadPlan(), first = q.term || nextTermName(), next = !!term && sameTerm(term, first);
-  const c = { code: i.code, name: i.name, credits: i.credits };
-  q.courses = q.courses.filter(x => norm(x.code) !== i.key);
-  if (next) { q.term = first; q.courses.push({ id: i.courseId || uid(), ...c, meetings: [], ...times }); }
-  await savePlan(q);
-  const later = term && !next;
-  if (i.req) {
-    const { id, meetings, sections, section, ...data } = i.req;
-    await store.put(APP, id, { ...data, term: later ? term : "", ...(later ? times : {}) });
-  } else if (later) await store.put(APP, i.extraId || `x-${uid()}`, { ...c, term, ...times });
+  if (i.req) await editReq(i.req.id, r => ({ ...bare(r), term, ...(term ? times : {}) }));
+  else if (term) await store.put(APP, i.extraId || extraId(i.code), { code: i.code, name: i.name || "", credits: i.credits, term, ...times });
   else if (i.extraId) await store.remove(APP, i.extraId);
 }
 /** Save class times without moving the class. */
 async function saveTimes(i, times) {
-  const strip = ({ meetings, sections, section, ...rest }) => rest;
-  if (i.courseId && (i.state === "planned" || i.state === "extra")) {
-    const q = await loadPlan();
-    q.courses = q.courses.map(c => c.id === i.courseId ? { ...strip(c), name: i.name, credits: i.credits, meetings: [], ...times } : c);
-    await savePlan(q);
-  } else if (i.req) { const { id, ...data } = strip(i.req); await store.put(APP, id, { ...data, ...times }); }
+  if (i.req) await editReq(i.req.id, r => ({ ...bare(r), ...times }));
   else if (i.extraId) await store.put(APP, i.extraId, { code: i.code, name: i.name, credits: i.credits, term: i.term, ...times });
 }
 
@@ -637,7 +683,7 @@ async function click(e) {
   if (d.new) return courseSheet(null, target, d.new);
   if (d.times) { const i = byKey(d.times); return courseSheet(i, i.term); }
   if (d.sec) return pickSection(d.key, d.sec);
-  if (d.hide) { const p = await loadPlan(); p.added = (p.added || []).filter(n => !sameTerm(n, d.hide)); await savePlan(p); return render(); }
+  if (d.hide) { for (const n of M.p.added) if (sameTerm(n, d.hide)) await store.remove(APP, semId(n)); return render(); }
   const i = byKey(cls);
   switch (d.act) {
     case "audit": return pasteSheet();
@@ -646,7 +692,7 @@ async function click(e) {
     case "sections": return sectionsSheet(week);
     case "pick": return pickSheet(i.req.id);
     case "edit": return reqSheet(i.req.id);
-    case "done": { const { id, ...data } = i.req; await store.put(APP, id, { ...data, done: !data.done }); return render(); }
+    case "done": await editReq(i.req.id, r => ({ ...r, done: !i.req.done })); return render();
     case "add-term": return termMenu(el);
   }
 }
@@ -661,7 +707,7 @@ function termMenu(btn) {
   const offer = n => { if (n && !names.some(x => sameTerm(x, n)) && !out.includes(n)) out.push(n); };
   offer(names.length ? termAfter(names[names.length - 1]) : nextTermName());
   for (const n of names) { const t = parseTerm(n); if (t.season === "spring") offer(`Summer ${t.year}`); else if (t.season === "fall" && !sameTerm(n, names[0])) offer(`Summer ${t.year}`); }
-  popMenu(btn, out.map(n => ({ label: n, icon: "calendar", run: async () => { const p = await loadPlan(); p.added = [...(p.added || []), n]; await savePlan(p); render(); } })));
+  popMenu(btn, out.map(n => ({ label: n, icon: "calendar", run: async () => { await store.put(APP, semId(n), { name: n }); render(); } })));
 }
 function moreMenu() {
   popMenu($("#rg-more"), [
@@ -670,7 +716,9 @@ function moreMenu() {
     { label: "Semester and dates", icon: "calendar", run: datesSheet },
     M.reqs.length && { label: "Delete my degree list", icon: "trash2", danger: true, run: async () => {
       if (!(await ask("Delete your degree list?", `All ${M.reqs.length} classes on it go away, with the semesters you picked for them. Classes in ${M.first} stay.`))) return;
+      const stay = M.items.filter(i => i.req && i.term && sameTerm(i.term, M.first));
       for (const r of M.reqs) await store.remove(APP, r.id);
+      for (const i of stay) await store.put(APP, extraId(i.code), { code: i.code, name: i.name, credits: i.credits, term: i.term, ...timesOf(i) });
       render();
     } },
   ]);
@@ -707,20 +755,14 @@ async function datesSheet() {
     <div class="acts"><span></span><span class="rg-acts-r"><button type="button" class="pill-btn secondary" data-cancel>Cancel</button><button class="pill-btn">Save</button></span></div>`,
   async f => {
     const t = parseTerm(f.term.value), name = t ? termName(t) : f.term.value.trim();
-    if (name && !(p.term && sameTerm(name, p.term))) await setNextTerm(name);
-    const q = await loadPlan(), open = fromLocal(f.open.value), drop = fromDate(f.drop.value);
-    q.regDone = open === q.regOpens || localInput(q.regOpens) === f.open.value ? !!(f.regDone && f.regDone.checked) : false;
-    q.dropDone = dateInput(q.dropBy) === f.drop.value ? !!(f.dropDone && f.dropDone.checked) : false;
-    q.regOpens = open; q.dropBy = drop;
-    await savePlan(q);
+    // only what you changed here, so a date set on another device stays. Classes stay in their semesters.
+    if (name && !sameTerm(name, p.term || nextTermName())) await store.put(APP, "d-term", { term: name });
+    const tick = async (id, at, done, box) => { const on = !!(box && box.checked); if (on !== done) await store.put(APP, id, { at, done: on }); };
+    if (localInput(p.regOpens) === f.open.value) await tick("d-open", p.regOpens, p.regDone, f.regDone);
+    else await store.put(APP, "d-open", { at: fromLocal(f.open.value), done: false });
+    if (dateInput(p.dropBy) === f.drop.value) await tick("d-drop", p.dropBy, p.dropDone, f.dropDone);
+    else await store.put(APP, "d-drop", { at: fromDate(f.drop.value), done: false });
   });
-}
-/** Change which semester is next: classes you'd set for it join the plan; ones you've since taken leave it. */
-async function setNextTerm(name) {
-  const m = await load(), p = m.p, later = p.term && termKey(name) !== Infinity && termKey(name) > termKey(p.term);
-  if (later) p.courses = p.courses.filter(c => { const i = m.items.find(x => x.key === norm(c.code)); return i && i.state !== "done" && i.state !== "taking"; });
-  p.term = name; await savePlan(p);
-  for (const i of m.items) if (!i.courseId && i.term && sameTerm(i.term, name)) await putIn(i, name, timesOf(i));
 }
 
 /** Add or edit a class on your degree list. */
@@ -739,38 +781,19 @@ async function reqSheet(id) {
     const code = slot ? r.code : cleanCode(f.code.value);
     if (!code) { f.querySelector("[data-err]").textContent = "Use a course code like CS 25100."; return false; }
     if (reqs.some(x => x.id !== id && norm(x.code) === norm(code))) { f.querySelector("[data-err]").textContent = `${code} is already on your list.`; return false; }
-    const { id: _, ...old } = r || { done: false, order: nextOrder(reqs), term: "" };
-    const data = { ...old, code, name: slot ? "" : f.name.value.trim(), credits: Math.max(0, +f.credits.value || 0), group: f.group.value.trim(), prereqs: prereqsIn(f.prereqs.value, code) };
-    await store.put(APP, r ? r.id : `r-${uid()}`, data);
-    if (r) await renamePlanned(r.code, data); else await absorbExtras();
+    const data = { code, name: slot ? "" : f.name.value.trim(), credits: Math.max(0, +f.credits.value || 0), group: f.group.value.trim(), prereqs: prereqsIn(f.prereqs.value, code) };
+    if (!r) await store.put(APP, `r-${uid()}`, { done: false, order: nextOrder(reqs), term: "", ...data });
+    else {
+      await editReq(r.id, x => ({ ...(norm(code) === norm(r.code) ? x : bare(x)), ...data }));   // a different class: its times don't apply
+      if (cls === norm(r.code)) cls = norm(code);
+    }
   },
   (f, close) => {
     const del = f.querySelector("[data-del]");
     if (del) del.onclick = async () => { close(); if (await ask(`Delete ${r.code}?`, "It comes off your degree list and out of your plan.")) {
-      const p = await loadPlan(); p.courses = p.courses.filter(c => norm(c.code) !== norm(r.code)); await savePlan(p);
       await store.remove(APP, r.id); render(); } };
   });
 }
-/** Next semester keeps its own copy of a class: carry a new code, name or credits over to it. */
-async function renamePlanned(code, to) {
-  if (cls === norm(code)) cls = norm(to.code);
-  const p = await loadPlan(), c = p.courses.find(x => norm(x.code) === norm(code));
-  if (!c) return;
-  if (norm(to.code) !== norm(code)) { c.meetings = []; delete c.sections; delete c.section; }
-  c.code = to.code; c.name = to.name || ""; c.credits = to.credits;
-  await savePlan(p);
-}
-/** A class you'd added by hand that's now on the degree list: the list keeps its semester and times. */
-async function absorbExtras() {
-  const [reqs, extras] = await Promise.all([loadReqs(), loadExtras()]);
-  for (const x of extras) {
-    const r = reqs.find(y => norm(y.code) === norm(x.code)); if (!r) continue;
-    const { id, ...data } = r;
-    if (!data.term && !data.done && !data.taking) await store.put(APP, id, { ...data, term: x.term, ...timesOf(x) });
-    await store.remove(APP, x.id);
-  }
-}
-
 /** Choose the class that fills a requirement slot ("Track requirement 1"), from its list or typed in. */
 async function pickSheet(id) {
   const reqs = await loadReqs(), r = reqs.find(x => x.id === id);
@@ -799,12 +822,10 @@ async function pickSheet(id) {
     if (clear) clear.onclick = async () => { close(); await fillSlot(r, r.slot, ""); render(); };
   });
 }
-/** Set the class a slot is filled with, and rename it in next semester's plan if it's there. */
+/** Set the class a slot is filled with. It stays in its semester. */
 async function fillSlot(r, code, name) {
-  const { id, meetings, sections, section, ...data } = r;
-  await store.put(APP, id, { ...data, code, name });
-  await renamePlanned(r.code, { code, name, credits: +r.credits || 0 });
-  await absorbExtras();
+  await editReq(r.id, x => ({ ...bare(x), code, name }));
+  if (cls === norm(r.code)) cls = norm(code);
 }
 
 async function pasteSheet() {
@@ -828,7 +849,7 @@ CS 25100 | Data Structures | 3 | todo | CS 18200"></textarea>
     const audit = parseAudit(f.text.value);
     if (audit) {
       if (!audit.list.length) return false;
-      await importAudit(reqs, audit); await absorbExtras();
+      await importAudit(reqs, audit);
       if (ctx0 && ctx0.toast) ctx0.toast(`${plural(audit.list.length, "requirement")} from your audit.`);
       return;
     }
@@ -843,7 +864,6 @@ CS 25100 | Data Structures | 3 | todo | CS 18200"></textarea>
         await store.put(APP, id, { ...data, name: data.name || g.name, group: data.group || g.group, prereqs: data.prereqs.length ? data.prereqs : g.prereqs, done: data.done || g.done });
       } else await store.put(APP, `r-${uid()}`, { ...g, order: order++ });
     }
-    await absorbExtras();
     if (ctx0 && ctx0.toast) ctx0.toast(`${plural(got.length, "class")} on your list.`);
   },
   f => {
@@ -917,21 +937,27 @@ CS 25100 | 001 | MWF 09:30-10:20; T 13:30-15:20"></textarea>
   });
 }
 
-/** Swap the requirements list for the audit's. Classes on both keep their id and any semester you picked. */
+/** Swap the requirements list for the audit's. Classes on both keep their id, and a class you'd planned keeps its semester. */
 async function importAudit(reqs, audit) {
-  const have = new Map(reqs.map(r => [norm(r.code), r])), keep = new Set();
-  const picked = new Map(reqs.filter(r => r.slot && !isOpenSlot(r)).map(r => [norm(r.slot), r]));   // slots you already chose a class for
-  const inAudit = new Set(audit.list.map(g => norm(g.code)));
+  const left = new Set(reqs), codes = new Set(audit.list.map(g => norm(g.code))), slots = new Set(audit.list.filter(g => g.slot).map(g => norm(g.slot)));
+  const base = s => norm(String(s).replace(/\s+\d+$/, "")), find = fn => [...left].find(fn);
+  const free = r => !isOpenSlot(r) && !codes.has(norm(r.code));   // a class you picked that the audit doesn't list itself
   let order = 0;
   for (const g of audit.list) {
-    const was = g.slot && picked.get(norm(g.slot));
-    if (was && !g.done && !g.taking && !inAudit.has(norm(was.code))) { g.code = was.code; g.name = was.name; }
-    const old = have.get(norm(g.code)), id = old && !keep.has(old.id) ? old.id : `r-${uid()}`;
-    keep.add(id);
-    await store.put(APP, id, { ...g, prereqs: g.prereqs.length ? g.prereqs : old ? old.prereqs : [], order: order++,
+    const slot = g.slot && !g.done && !g.taking;
+    const old = (slot && find(r => r.slot && norm(r.slot) === norm(g.slot) && free(r)))
+      || find(r => norm(r.code) === norm(g.code))
+      // one of several same-named slots got finished, so the numbers shifted: keep the choice you made for another one
+      || (slot && find(r => r.slot && base(r.slot) === base(g.slot) && !slots.has(norm(r.slot)) && free(r)));
+    if (old) left.delete(old);
+    const pick = old && slot && !isOpenSlot(old) ? { code: old.code, name: old.name } : {};
+    await store.put(APP, old ? old.id : `r-${uid()}`, { ...g, ...pick, prereqs: g.prereqs.length ? g.prereqs : old ? old.prereqs : [], order: order++,
       ...(old && old.term && !g.done && !g.taking ? { term: old.term, ...timesOf(old) } : { term: "" }) });
   }
-  for (const r of reqs) if (!keep.has(r.id)) await store.remove(APP, r.id);
+  for (const r of left) {
+    await store.remove(APP, r.id);
+    if (r.term && !r.done && !isOpenSlot(r)) await store.put(APP, extraId(r.code), { code: r.code, name: r.name || "", credits: +r.credits || 0, term: r.term, ...timesOf(r) });
+  }
 }
 
 /** Class times for a class in a semester, or a new class for one. */

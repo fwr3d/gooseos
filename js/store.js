@@ -84,6 +84,22 @@ export async function remove(app, id) {
   emit({ app, ids: [id], source: "local" });
 }
 
+/**
+ * Rewrite saved items in a new shape without making them look newly edited: [{ id, data (null deletes), updated }].
+ * Each keeps the `updated` time given, and is skipped if this device already has a version that new or newer.
+ */
+export async function carry(app, items) {
+  await run([ITEMS], "readwrite", async tx => {
+    const st = tx.objectStore(ITEMS);
+    for (const { id, data, updated } of items) {
+      const cur = await req(st.get([app, id]));
+      if (cur && cur.updated >= updated) continue;
+      st.put({ app, id, data, updated, deleted: data === null, dirty: true });
+    }
+  });
+  emit({ app, ids: items.map(i => i.id), source: "local" });
+}
+
 /* ---------- used by sync.js ---------- */
 
 /** Items changed on this device and not uploaded yet (including deletions). */
